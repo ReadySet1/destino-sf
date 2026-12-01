@@ -10,7 +10,8 @@ import { AvailabilityEngine } from '@/lib/availability/engine';
 import { logger } from '@/utils/logger';
 import { isBuildTime } from '@/lib/build-time-utils';
 import { cacheService, CacheKeys, CacheInvalidation, getCacheTTL } from '@/lib/cache-service';
-import type { AvailabilityEvaluation } from '@/types/availability';
+import { resolveStorefrontStatus } from '@/lib/availability/storefront-status';
+import type { AvailabilityEvaluation, AvailabilityRule } from '@/types/availability';
 
 export interface ProductVisibilityOptions {
   // Basic filters
@@ -213,6 +214,7 @@ export class ProductVisibilityService {
               isPreorder: true,
               visibility: true,
               itemState: true,
+              isArchived: true,
               // Variants if requested
               variants: includeVariants
                 ? {
@@ -243,10 +245,11 @@ export class ProductVisibilityService {
 
       // Evaluate availability if requested
       let availabilityEvaluations = new Map<string, AvailabilityEvaluation>();
+      let availabilityRules = new Map<string, AvailabilityRule[]>();
       if (includeAvailabilityEvaluation && products.length > 0) {
         try {
           const productIds = products.map(p => p.id);
-          const availabilityRules = await AvailabilityQueries.getMultipleProductRules(productIds);
+          availabilityRules = await AvailabilityQueries.getMultipleProductRules(productIds);
           availabilityEvaluations =
             await AvailabilityEngine.evaluateMultipleProducts(availabilityRules);
         } catch (error) {
@@ -257,7 +260,7 @@ export class ProductVisibilityService {
 
       // Apply additional filtering based on evaluated availability
       const filteredProducts = onlyActive
-        ? await this.filterByEvaluatedAvailability(products, availabilityEvaluations)
+        ? this.filterByStorefrontStatus(products, availabilityRules)
         : products;
 
       // Convert and serialize products
@@ -459,43 +462,23 @@ export class ProductVisibilityService {
   }
 
   /**
-   * Filter products based on evaluated availability
+   * Keep only the products the storefront resolver marks as visible
    */
-  private static async filterByEvaluatedAvailability<
+  private static filterByStorefrontStatus<
     T extends {
       id: string;
+      active?: boolean | null;
+      isArchived?: boolean | null;
       isAvailable?: boolean | null;
+      isPreorder?: boolean | null;
       visibility?: string | null;
       itemState?: string | null;
     },
-  >(products: T[], evaluations: Map<string, AvailabilityEvaluation>): Promise<T[]> {
-    return products.filter(product => {
-      const evaluation = evaluations.get(product.id);
-
-      // If no evaluation available, use database flags
-      if (!evaluation) {
-        return (
-          product.isAvailable &&
-          product.visibility !== 'PRIVATE' &&
-          (product.itemState ? !['INACTIVE', 'ARCHIVED'].includes(product.itemState) : true)
-        );
-      }
-
-      // If evaluation exists but NO rules were applied, fall back to base product state
-      if (evaluation.appliedRules.length === 0) {
-        return (
-          product.isAvailable &&
-          product.visibility !== 'PRIVATE' &&
-          (product.itemState ? !['INACTIVE', 'ARCHIVED'].includes(product.itemState) : true)
-        );
-      }
-
-      // Filter based on evaluated state when rules ARE applied
-      // Only exclude UNAVAILABLE and HIDDEN states
-      // Include: AVAILABLE, PRE_ORDER, VIEW_ONLY, COMING_SOON, SOLD_OUT, etc.
-      const state = evaluation.currentState.toUpperCase().replace(/[\s-]/g, '_');
-      return !['UNAVAILABLE', 'HIDDEN'].includes(state);
-    });
+  >(products: T[], rules: Map<string, AvailabilityRule[]>): T[] {
+    const now = new Date();
+    return products.filter(
+      product => resolveStorefrontStatus(product, rules.get(product.id) ?? [], now).visible
+    );
   }
 
   /**

@@ -19,6 +19,7 @@ import { FormIcons } from '@/components/ui/form/FormIcons';
 // Import availability system
 import { AvailabilityQueries } from '@/lib/db/availability-queries';
 import { AvailabilityEngine } from '@/lib/availability/engine';
+import { resolveStorefrontStatus } from '@/lib/availability/storefront-status';
 import { AvailabilityState } from '@/types/availability';
 import { ProductsTable } from '@/components/admin/products/ProductsTable';
 
@@ -237,8 +238,11 @@ export default async function ProductsPage({ searchParams }: ProductPageProps) {
   // Fetch availability rules for all products and evaluate them
   const productIds = productsFromDb.map((product: any) => product.id);
   const availabilityRules = await AvailabilityQueries.getMultipleProductRules(productIds);
-  const availabilityEvaluations =
-    await AvailabilityEngine.evaluateMultipleProducts(availabilityRules);
+  const now = new Date();
+  const availabilityEvaluations = await AvailabilityEngine.evaluateMultipleProducts(
+    availabilityRules,
+    now
+  );
 
   // Transform the products to match our expected type
   const products = productsFromDb.map((product: any) => {
@@ -280,7 +284,11 @@ export default async function ProductsPage({ searchParams }: ProductPageProps) {
       // New availability evaluation result
       evaluatedAvailability: evaluation
         ? {
-            currentState: evaluation.currentState,
+            currentState: resolveStorefrontStatus(
+              product,
+              availabilityRules.get(product.id) ?? [],
+              now
+            ).state,
             appliedRulesCount: evaluation.appliedRules.length,
             nextStateChange: evaluation.nextStateChange,
           }
