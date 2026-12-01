@@ -80,7 +80,7 @@ export class AvailabilityEngine {
   /**
    * Check if a rule is applicable at the given time
    */
-  private static isRuleApplicable(rule: AvailabilityRule, currentTime: Date): boolean {
+  static isRuleApplicable(rule: AvailabilityRule, currentTime: Date): boolean {
     switch (rule.ruleType) {
       case RuleType.DATE_RANGE:
         return this.isDateRangeApplicable(rule, currentTime);
