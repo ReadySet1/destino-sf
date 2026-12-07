@@ -1,0 +1,162 @@
+/**
+ * @jest-environment jsdom
+ */
+import React from 'react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import '@testing-library/jest-dom';
+import { toast } from 'sonner';
+import {
+  StorefrontStatusControl,
+  describeStorefrontStatus,
+} from '@/components/admin/products/StorefrontStatusControl';
+import type { StorefrontStatus } from '@/lib/availability/storefront-status';
+import { AvailabilityState } from '@/types/availability';
+
+const mockRefresh = jest.fn();
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mockRefresh }) }));
+jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
+
+const { AVAILABLE, VIEW_ONLY, HIDDEN, PRE_ORDER } = AvailabilityState;
+const NOW = new Date('2026-08-01T19:00:00Z');
+
+const status = (overrides: Partial<StorefrontStatus> = {}): StorefrontStatus => ({
+  state: AVAILABLE,
+  visible: true,
+  purchasable: true,
+  reason: 'available',
+  locked: false,
+  ...overrides,
+});
+
+const renderControl = (s: StorefrontStatus) =>
+  render(<StorefrontStatusControl productId="p1" productName="Gingerbread" status={s} />);
+
+const option = (name: string) => screen.getByRole('radio', { name });
+const fetchMock = jest.fn();
+
+beforeEach(() => {
+  // The jsdom project does not inherit the root clearMocks setting.
+  jest.clearAllMocks();
+  fetchMock.mockReset();
+  global.fetch = fetchMock as unknown as typeof fetch;
+});
+
+describe('describeStorefrontStatus', () => {
+  it.each<[string, Partial<StorefrontStatus>, string | null]>([
+    [
+      'rule with until',
+      { state: VIEW_ONLY, reason: 'rule', until: new Date('2026-12-31T06:00:00Z') },
+      'Until Dec 30, 2026',
+    ],
+    [
+      'season ended this year',
+      { state: HIDDEN, reason: 'season_ended', since: new Date('2026-07-07T19:00:00Z') },
+      'Hidden since Jul 7, season ended',
+    ],
+    [
+      'season ended last year',
+      { state: HIDDEN, reason: 'season_ended', since: new Date('2025-07-07T19:00:00Z') },
+      'Hidden since Jul 7, 2025, season ended',
+    ],
+    ['hidden manually', { state: HIDDEN, reason: 'hidden_manually' }, null],
+    ['hidden private', { state: HIDDEN, reason: 'hidden_private' }, null],
+    ['available', {}, null],
+    [
+      'inactive in Square',
+      { state: HIDDEN, reason: 'inactive_in_square', locked: true },
+      'Hidden in Square, change it there',
+    ],
+    ['archived', { state: HIDDEN, reason: 'archived', locked: true }, 'Archived'],
+    ['pre_order rule', { state: PRE_ORDER, reason: 'rule' }, 'Pre-order (set by a rule)'],
+    [
+      'pre_order rule with until',
+      { state: PRE_ORDER, reason: 'rule', until: new Date('2026-12-31T06:00:00Z') },
+      'Pre-order (set by a rule), until Dec 30, 2026',
+    ],
+  ])('%s', (_label, overrides, expected) => {
+    expect(describeStorefrontStatus(status(overrides), NOW)).toBe(expected);
+  });
+});
+
+describe('StorefrontStatusControl', () => {
+  it.each([
+    [AVAILABLE, 'On sale'],
+    [VIEW_ONLY, 'Show only'],
+    [HIDDEN, 'Hidden'],
+  ])('selects the option for %s', (state, label) => {
+    renderControl(status({ state }));
+    expect(option(label)).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getAllByRole('radio', { checked: true })).toHaveLength(1);
+  });
+
+  it('selects nothing for pre_order and names the state', () => {
+    renderControl(status({ state: PRE_ORDER, reason: 'rule' }));
+    expect(screen.queryAllByRole('radio', { checked: true })).toHaveLength(0);
+    expect(screen.getByText('Pre-order (set by a rule)')).toBeInTheDocument();
+  });
+
+  it('is disabled when locked', () => {
+    renderControl(status({ state: HIDDEN, reason: 'archived', locked: true }));
+    screen.getAllByRole('radio').forEach(radio => expect(radio).toBeDisabled());
+  });
+
+  it('selects optimistically and disables while the request is pending', async () => {
+    fetchMock.mockReturnValue(new Promise(() => {}));
+    renderControl(status());
+    fireEvent.click(option('Hidden'));
+
+    expect(option('Hidden')).toHaveAttribute('aria-checked', 'true');
+    screen.getAllByRole('radio').forEach(radio => expect(radio).toBeDisabled());
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/admin/products/p1/storefront-status',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ status: 'hidden' }) })
+    );
+  });
+
+  it('toasts and refreshes on success', async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
+    renderControl(status());
+    fireEvent.click(option('Show only'));
+
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
+    expect(toast.success).toHaveBeenCalled();
+    expect(option('Show only')).not.toBeDisabled();
+  });
+
+  it('rolls back and shows an error on a failed request', async () => {
+    fetchMock.mockResolvedValue({ ok: false, json: async () => ({ error: 'Boom' }) });
+    renderControl(status());
+    fireEvent.click(option('Hidden'));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Boom'));
+    expect(option('On sale')).toHaveAttribute('aria-checked', 'true');
+    expect(mockRefresh).not.toHaveBeenCalled();
+  });
+
+  it('does nothing when the selected option is clicked', () => {
+    renderControl(status());
+    fireEvent.click(option('On sale'));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('drops the optimistic choice when a new status arrives', async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
+    const { rerender } = renderControl(status());
+    fireEvent.click(option('Hidden'));
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
+
+    rerender(
+      <StorefrontStatusControl productId="p1" productName="Gingerbread" status={status()} />
+    );
+    expect(option('On sale')).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('links to the advanced rules for the product', () => {
+    renderControl(status());
+    expect(screen.getByRole('link', { name: /advanced rules/i })).toHaveAttribute(
+      'href',
+      '/admin/products/availability?productId=p1'
+    );
+  });
+});

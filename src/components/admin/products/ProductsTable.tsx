@@ -6,9 +6,9 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { Checkbox } from '@/components/ui/checkbox';
 import CategorySelect from '@/app/(dashboard)/admin/products/components/CategorySelect';
-import { RuleQuickToggle } from './RuleQuickToggle';
+import { StorefrontStatusControl } from './StorefrontStatusControl';
 import { BulkRuleActions } from './BulkRuleActions';
-import { AvailabilityState } from '@/types/availability';
+import type { StorefrontStatus } from '@/lib/availability/storefront-status';
 import { cn } from '@/lib/utils';
 
 interface Category {
@@ -34,18 +34,7 @@ interface Product {
     price: number | null;
     squareVariantId: string | null;
   }>;
-  isAvailable?: boolean;
-  isPreorder?: boolean;
-  visibility?: string;
-  itemState?: string;
-  evaluatedAvailability?: {
-    currentState: AvailabilityState;
-    appliedRulesCount: number;
-    nextStateChange?: {
-      date: Date;
-      newState: AvailabilityState;
-    };
-  };
+  storefrontStatus: StorefrontStatus;
 }
 
 interface ProductsTableProps {
@@ -166,51 +155,11 @@ export function ProductsTable({ products, categories }: ProductsTableProps) {
                       {product.name}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
-                      {/* New Availability System with Interactive Toggle */}
-                      {product.evaluatedAvailability ? (
-                        <RuleQuickToggle
-                          productId={product.id}
-                          productName={product.name}
-                          currentState={product.evaluatedAvailability.currentState}
-                          rulesCount={product.evaluatedAvailability.appliedRulesCount}
-                          onRulesUpdated={handleRulesUpdated}
-                        />
-                      ) : (
-                        <div className="flex flex-wrap gap-1 pointer-events-none">
-                          {/* Legacy Availability System */}
-                          {product.isAvailable === false && (
-                            <span className="px-2 py-1 text-xs font-semibold rounded-full bg-red-100 text-red-800">
-                              Unavailable
-                            </span>
-                          )}
-                          {product.isPreorder && (
-                            <span className="px-2 py-1 text-xs font-semibold rounded-full bg-blue-100 text-blue-800">
-                              Pre-order
-                            </span>
-                          )}
-                          {product.visibility === 'PRIVATE' && (
-                            <span className="px-2 py-1 text-xs font-semibold rounded-full bg-gray-100 text-gray-800">
-                              Hidden
-                            </span>
-                          )}
-                          {product.itemState === 'SEASONAL' && (
-                            <span className="px-2 py-1 text-xs font-semibold rounded-full bg-purple-100 text-purple-800">
-                              Seasonal
-                            </span>
-                          )}
-                          {product.isAvailable !== false &&
-                            !product.isPreorder &&
-                            product.visibility !== 'PRIVATE' &&
-                            product.itemState !== 'SEASONAL' && (
-                              <span className="px-2 py-1 text-xs font-semibold rounded-full bg-green-100 text-green-800">
-                                Available
-                              </span>
-                            )}
-                          <span className="px-2 py-1 text-xs font-semibold rounded-full bg-amber-100 text-amber-800">
-                            Legacy
-                          </span>
-                        </div>
-                      )}
+                      <StorefrontStatusControl
+                        productId={product.id}
+                        productName={product.name}
+                        status={product.storefrontStatus}
+                      />
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <CategorySelect
