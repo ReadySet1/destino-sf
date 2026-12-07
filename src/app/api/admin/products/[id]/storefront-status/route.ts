@@ -66,8 +66,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       return NextResponse.json({ success: false, error: 'Product not found' }, { status: 404 });
     }
 
-    // PRIVATE never blocks an edit (the control resets it), so it is neutralized here.
-    const lock = resolveStorefrontStatus({ ...product, visibility: null }, []);
+    const lock = resolveStorefrontStatus(product, []);
     if (lock.locked) {
       return NextResponse.json(
         { success: false, error: 'Product is locked by Square or archiving', reason: lock.reason },

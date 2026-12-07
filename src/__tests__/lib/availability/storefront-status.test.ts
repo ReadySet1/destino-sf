@@ -83,7 +83,13 @@ const rows: Row[] = [
     '8 PRIVATE with available rule',
     product({ visibility: 'PRIVATE' }),
     [rule()],
-    { state: HIDDEN, visible: false, locked: true, reason: 'private_in_square' },
+    { state: HIDDEN, visible: false, locked: false, reason: 'hidden_private' },
+  ],
+  [
+    '8b PRIVATE and INACTIVE keeps the Square lock',
+    product({ visibility: 'PRIVATE', itemState: 'INACTIVE' }),
+    [rule()],
+    { state: HIDDEN, visible: false, locked: true, reason: 'inactive_in_square' },
   ],
   [
     '9a itemState INACTIVE',
