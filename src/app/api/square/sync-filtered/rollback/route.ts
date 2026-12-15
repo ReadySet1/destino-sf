@@ -10,6 +10,7 @@ import { logger } from '@/utils/logger';
 import { createClient } from '@/utils/supabase/server';
 import { z } from 'zod';
 import { RollbackResult } from '@/types/square-sync';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 // Validation schema for rollback requests
 const RollbackRequestSchema = z
@@ -25,6 +26,9 @@ const RollbackRequestSchema = z
  * Rollback the last sync operation or a specific sync by ID
  */
 export async function POST(request: NextRequest) {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     // Check authentication and admin role
     const supabase = await createClient();
@@ -276,6 +280,9 @@ async function performRollback(syncRecord: any, userEmail: string): Promise<Roll
  * Get information about available rollback options
  */
 export async function GET(request: NextRequest) {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     // Check authentication
     const supabase = await createClient();

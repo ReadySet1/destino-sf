@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db-unified';
 import { getShippingWeightConfig } from '@/lib/shippingUtils';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 /**
  * Admin verification endpoint for shipping weight configurations
@@ -13,6 +14,9 @@ import { getShippingWeightConfig } from '@/lib/shippingUtils';
  * - Warnings for products using default weights
  */
 export async function GET() {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     // Fetch all database configurations
     const databaseConfigs = await prisma.shippingConfiguration.findMany({

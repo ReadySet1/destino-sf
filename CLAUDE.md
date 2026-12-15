@@ -77,7 +77,6 @@ pnpm format                    # Format with Prettier
 
 ```bash
 pnpm square-sync               # Sync products from Square catalog
-pnpm square-sync-api           # Trigger sync via API endpoint
 ```
 
 ### Utility Scripts
@@ -285,7 +284,7 @@ See `.env.example` and `docs/ENV_TEMPLATE_SQUARE.md` for complete setup.
 
 To override a `syncLocked` product:
 
-- API: `POST /api/square/sync` with body `{ "options": { "forceImageUpdate": true } }`.
+- API (needs an admin session): `POST /api/square/sync` with body `{ "options": { "forceImageUpdate": true } }`.
 - CLI: `pnpm square-sync --force-images`.
 
 Never hand-roll "manual image" heuristics based on URL patterns — use the `syncLocked` column.

@@ -10,6 +10,7 @@
 import { NextResponse } from 'next/server';
 import { getSquareMonitor } from '@/lib/monitoring/square-monitor';
 import { logger } from '@/utils/logger';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 // Rate limiting for monitoring endpoint
 const MONITORING_RATE_LIMIT = 60 * 1000; // 1 minute
@@ -42,6 +43,9 @@ function getClientIP(request: Request): string {
 }
 
 export async function GET(request: Request) {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     const clientIP = getClientIP(request);
 
@@ -78,6 +82,9 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     const clientIP = getClientIP(request);
 

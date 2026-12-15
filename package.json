@@ -96,7 +96,6 @@
     "safe-cleanup:execute": "tsx src/scripts/safe-cleanup-workflow.ts --execute",
     "safe-cleanup:test-emails": "tsx src/scripts/safe-cleanup-workflow.ts --execute --test-emails-only",
     "square-sync": "tsx src/scripts/sync-square-products.ts",
-    "square-sync-api": "curl -X POST http://localhost:3000/api/square/sync",
     "test-square-tokens": "tsx src/scripts/setup-square-tokens.ts",
     "setup-square-env": "tsx src/scripts/setup-square-tokens.ts --create-template",
     "clean-products": "node src/scripts/clean-invalid-products.mjs",

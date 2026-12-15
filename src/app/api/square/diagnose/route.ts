@@ -3,8 +3,12 @@ import { logger } from '@/utils/logger';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { cwd } from 'process';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 export async function GET() {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     logger.info('Diagnosing Square client issues...');
 

@@ -1,8 +1,12 @@
 import { NextResponse } from 'next/server';
 import { searchCatalogItems } from '@/lib/square/quickstart';
 import { logger } from '@/utils/logger';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 export async function GET() {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     const items = await searchCatalogItems();
 

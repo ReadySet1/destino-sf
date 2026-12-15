@@ -3,12 +3,16 @@
 import { NextResponse } from 'next/server';
 import { AvailabilityProcessor } from '@/lib/jobs/availability-processor';
 import { logger } from '@/utils/logger';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 /**
  * Manually trigger the availability processing job
  * Used by administrators for immediate processing
  */
 export async function POST() {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     // Check if a job is already running
     const status = AvailabilityProcessor.getStatus();
@@ -70,6 +74,9 @@ export async function POST() {
  * Get trigger endpoint status
  */
 export async function GET() {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   const status = AvailabilityProcessor.getStatus();
 
   return NextResponse.json({
