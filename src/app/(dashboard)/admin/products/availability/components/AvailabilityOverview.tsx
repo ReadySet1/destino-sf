@@ -21,7 +21,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { getAvailabilityStatistics } from '@/actions/availability';
-import { getRelativeTimeString } from '@/lib/availability-helpers';
+import { getRelativeTimeString, getRuleProductName } from '@/lib/availability-helpers';
 
 interface AvailabilityStats {
   totalRules: number;
@@ -221,43 +221,32 @@ export function AvailabilityOverview() {
     setSelectedProductId('');
   };
 
-  // Filter and aggregate rules by name
-  const { filteredRules, aggregatedRules } = useMemo(() => {
-    // First, filter individual rules
-    const filtered = rules.filter(rule => {
-      const matchesSearch =
-        !searchTerm ||
-        rule.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        products.get(rule.productId)?.name.toLowerCase().includes(searchTerm.toLowerCase());
+  // Filter rules, then sort by priority (descending), product name and rule name
+  const visibleRules = useMemo(() => {
+    const productName = (rule: AvailabilityRule) => getRuleProductName(products, rule.productId);
 
-      const matchesType = filterType === 'all' || rule.ruleType === filterType;
-      const matchesState = filterState === 'all' || rule.state === filterState;
-      const matchesStatus =
-        filterStatus === 'all' ||
-        (filterStatus === 'enabled' && rule.enabled) ||
-        (filterStatus === 'disabled' && !rule.enabled);
+    return rules
+      .filter(rule => {
+        const matchesSearch =
+          !searchTerm ||
+          rule.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          products.get(rule.productId)?.name.toLowerCase().includes(searchTerm.toLowerCase());
 
-      return matchesSearch && matchesType && matchesState && matchesStatus;
-    });
+        const matchesType = filterType === 'all' || rule.ruleType === filterType;
+        const matchesState = filterState === 'all' || rule.state === filterState;
+        const matchesStatus =
+          filterStatus === 'all' ||
+          (filterStatus === 'enabled' && rule.enabled) ||
+          (filterStatus === 'disabled' && !rule.enabled);
 
-    // Then, aggregate by rule name
-    const aggregated = new Map<string, AvailabilityRule[]>();
-    filtered.forEach(rule => {
-      const existing = aggregated.get(rule.name) || [];
-      aggregated.set(rule.name, [...existing, rule]);
-    });
-
-    // Sort by priority (descending) then by name
-    const sortedEntries = Array.from(aggregated.entries()).sort((a, b) => {
-      const priorityDiff = (b[1][0].priority || 0) - (a[1][0].priority || 0);
-      if (priorityDiff !== 0) return priorityDiff;
-      return a[0].localeCompare(b[0]);
-    });
-
-    return {
-      filteredRules: filtered,
-      aggregatedRules: new Map(sortedEntries),
-    };
+        return matchesSearch && matchesType && matchesState && matchesStatus;
+      })
+      .sort(
+        (a, b) =>
+          (b.priority || 0) - (a.priority || 0) ||
+          productName(a).localeCompare(productName(b)) ||
+          a.name.localeCompare(b.name)
+      );
   }, [rules, searchTerm, filterType, filterState, filterStatus, products]);
 
   // If showing the form, render it exclusively
@@ -277,6 +266,9 @@ export function AvailabilityOverview() {
         </div>
         <AvailabilityForm
           productId={selectedProductId || undefined}
+          productName={
+            editingRule ? getRuleProductName(products, editingRule.productId) : undefined
+          }
           rule={editingRule || undefined}
           showProductSelector={!selectedProductId}
           onSuccess={handleFormSuccess}
@@ -450,7 +442,7 @@ export function AvailabilityOverview() {
           />
 
           {/* Rules Grid */}
-          {aggregatedRules.size === 0 ? (
+          {visibleRules.length === 0 ? (
             <div className="bg-white rounded-lg border border-gray-200 p-12 text-center">
               <Calendar className="h-16 w-16 mx-auto mb-4 text-gray-300" />
               <h3 className="text-lg font-semibold text-gray-900 mb-2">
@@ -475,11 +467,12 @@ export function AvailabilityOverview() {
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4">
-              {Array.from(aggregatedRules.entries()).map(([ruleName, ruleGroup]) => (
+              {visibleRules.map(rule => (
                 <RuleCard
-                  key={ruleName}
-                  ruleName={ruleName}
-                  rules={ruleGroup}
+                  key={rule.id}
+                  ruleName={rule.name}
+                  rules={[rule]}
+                  allRules={rules}
                   products={products}
                   onEdit={handleEditRule}
                   onDelete={handleDeleteRule}
