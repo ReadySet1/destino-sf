@@ -1,8 +1,19 @@
 import { AvailabilityEngine } from '@/lib/availability/engine';
 import { RuleType, type AvailabilityRule } from '@/types/availability';
 
-/** A rule as the API returns it: `createdAt` is a column the form schema does not include. */
-export type StatusRule = AvailabilityRule & { createdAt?: Date | string };
+export interface RuleProduct {
+  name: string;
+  active: boolean;
+  isArchived: boolean;
+  visibility: string | null;
+  itemState: string | null;
+}
+
+/** A rule as the admin API returns it, with columns the form schema does not include. */
+export type StatusRule = AvailabilityRule & {
+  createdAt?: Date | string;
+  product?: RuleProduct;
+};
 
 export type RuleStatus =
   | { kind: 'in_effect' }
@@ -12,7 +23,20 @@ export type RuleStatus =
   /** Seasonal or time-based rule outside its season or hours. */
   | { kind: 'outside_schedule' }
   /** Applicable, but another rule of the same product wins. */
-  | { kind: 'overridden' };
+  | { kind: 'overridden' }
+  /** Applicable, but the store never lists this product, whatever its rules say. */
+  | { kind: 'product_hidden' };
+
+/** Same conditions the store listing applies before it looks at any rule. */
+function isProductHidden(product: RuleProduct): boolean {
+  return (
+    !product.active ||
+    product.isArchived ||
+    product.visibility === 'PRIVATE' ||
+    product.itemState === 'INACTIVE' ||
+    product.itemState === 'ARCHIVED'
+  );
+}
 
 function isApplicable(rule: StatusRule, now: Date): boolean {
   if (!rule.enabled) return false;
@@ -52,6 +76,8 @@ export function getRuleStatus(
     }
     return { kind: 'outside_schedule' };
   }
+
+  if (rule.product && isProductHidden(rule.product)) return { kind: 'product_hidden' };
 
   const isOverridden = allRules.some(
     other =>

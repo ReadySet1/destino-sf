@@ -35,13 +35,13 @@ export function getAvailabilityStateLabel(state: AvailabilityState): string {
 }
 
 /**
- * Get the name of a rule's product, or a visible fallback when it is not in the loaded list
+ * Get the name of a rule's product, or a visible fallback when it was not loaded
  */
 export function getRuleProductName(
   products: Map<string, { name: string }>,
   productId: string
 ): string {
-  return products.get(productId)?.name || `Product not in this list (ID ${productId.slice(0, 8)})`;
+  return products.get(productId)?.name || `Unknown product (ID ${productId.slice(0, 8)})`;
 }
 
 /**

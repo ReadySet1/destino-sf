@@ -73,6 +73,8 @@ function getStatusLabel(status: RuleStatus, ruleType: RuleType): string {
       return ruleType === RuleType.SEASONAL ? 'Out of season' : 'Outside scheduled hours';
     case 'overridden':
       return 'Overridden by another rule';
+    case 'product_hidden':
+      return 'Product hidden from the store';
   }
 }
 

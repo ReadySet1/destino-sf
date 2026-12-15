@@ -9,6 +9,7 @@ import { AvailabilityForm } from '@/components/admin/availability/AvailabilityFo
 import { RuleCard } from '@/app/(dashboard)/admin/products/availability/rules/components/RuleCard';
 import { AvailabilityActivityItem } from '@/types/availability-ui';
 import { AvailabilityRule } from '@/types/availability';
+import type { StatusRule } from '@/lib/availability/rule-status';
 import {
   Calendar,
   Clock,
@@ -64,7 +65,7 @@ export function AvailabilityOverview() {
   useEffect(() => {
     loadStats();
     loadRecentActivity();
-    loadRulesAndProducts();
+    loadRules();
   }, []);
 
   const loadStats = async () => {
@@ -84,7 +85,7 @@ export function AvailabilityOverview() {
     }
   };
 
-  const loadRulesAndProducts = async () => {
+  const loadRules = async () => {
     try {
       setIsLoadingRules(true);
 
@@ -94,30 +95,20 @@ export function AvailabilityOverview() {
         throw new Error('Failed to load rules');
       }
       const rulesData = await rulesResponse.json();
-      const rulesArray = rulesData.success ? rulesData.data : [];
+      const rulesArray: StatusRule[] = rulesData.success ? rulesData.data : [];
 
-      // Load products info
-      const productsResponse = await fetch('/api/products?onlyActive=false&excludeCatering=true');
-      if (!productsResponse.ok) {
-        throw new Error('Failed to load products');
-      }
-      const productsData = await productsResponse.json();
-      const productsArray = Array.isArray(productsData) ? productsData : productsData.data || [];
-
-      // Create products map for quick lookup
+      // Each rule carries its own product, so a name never depends on a second request
       const productsMap = new Map<string, ProductInfo>();
-      productsArray.forEach((product: any) => {
-        productsMap.set(product.id, {
-          id: product.id,
-          name: product.name,
-          category: product.category,
-        });
+      rulesArray.forEach(rule => {
+        if (rule.product) {
+          productsMap.set(rule.productId, { id: rule.productId, name: rule.product.name });
+        }
       });
 
       setRules(rulesArray);
       setProducts(productsMap);
     } catch (error) {
-      console.error('Error loading rules and products:', error);
+      console.error('Error loading rules:', error);
       toast.error('Failed to load availability rules');
     } finally {
       setIsLoadingRules(false);
@@ -154,7 +145,7 @@ export function AvailabilityOverview() {
       }
 
       toast.success('Rule deleted successfully');
-      loadRulesAndProducts();
+      loadRules();
       loadStats();
     } catch (error) {
       console.error('Error deleting rule:', error);
@@ -200,7 +191,7 @@ export function AvailabilityOverview() {
       }
 
       toast.success(`Rule ${rule.enabled ? 'disabled' : 'enabled'} successfully`);
-      await loadRulesAndProducts();
+      await loadRules();
     } catch (error) {
       console.error('Error updating rule:', error);
       toast.error(error instanceof Error ? error.message : 'Failed to update rule');
@@ -211,7 +202,7 @@ export function AvailabilityOverview() {
     setShowRuleForm(false);
     setEditingRule(null);
     setSelectedProductId('');
-    loadRulesAndProducts();
+    loadRules();
     loadStats();
   };
 

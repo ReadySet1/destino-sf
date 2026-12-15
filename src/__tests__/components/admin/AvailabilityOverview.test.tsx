@@ -58,6 +58,7 @@ type TestRule = Omit<typeof baseRule, 'startDate' | 'endDate'> & {
   priority: number;
   startDate: string | null;
   endDate: string | null;
+  product?: Record<string, unknown>;
 };
 
 // Same order the API returns: the newest of the two same-named rules comes first.
@@ -86,11 +87,25 @@ const makeRules = (): TestRule[] => [
   },
 ];
 
-const products = [
-  { id: CHOCOLATE, name: 'Chocolate Cookie' },
-  { id: VANILLA, name: 'Vanilla Cookie' },
-  { id: LEMON, name: 'Lemon Tart' },
-];
+const productNames: Record<string, string> = {
+  [CHOCOLATE]: 'Chocolate Cookie',
+  [VANILLA]: 'Vanilla Cookie',
+  [LEMON]: 'Lemon Tart',
+};
+const withProduct = (rule: TestRule): TestRule =>
+  productNames[rule.productId]
+    ? {
+        ...rule,
+        product: {
+          name: productNames[rule.productId],
+          active: true,
+          isArchived: false,
+          visibility: 'PUBLIC',
+          itemState: 'ACTIVE',
+          ...rule.product,
+        },
+      }
+    : rule;
 
 let rules: TestRule[];
 let fetchMock: jest.Mock;
@@ -109,10 +124,11 @@ beforeEach(() => {
   mockSearch = '';
   rules = makeRules();
   mockUpdateRule.mockClear();
+  // Only the rules request answers: names must not depend on the product list, which can
+  // fail, leave out catering products or come back from a shared cache.
   fetchMock = jest.fn(async (url: string) => ({
-    ok: true,
-    json: async () =>
-      String(url).startsWith('/api/products') ? products : { success: true, data: rules },
+    ok: !String(url).startsWith('/api/products'),
+    json: async () => ({ success: true, data: rules.map(withProduct) }),
   }));
   global.fetch = fetchMock as unknown as typeof fetch;
 });
@@ -192,11 +208,11 @@ describe('AvailabilityOverview rule cards', () => {
     expect(requestsWithMethod('DELETE')[0][0]).toBe(`/api/availability/${CHOCOLATE_RULE}`);
   });
 
-  it('shows a fallback on the card and in the form when the product is not in the list', async () => {
+  it('shows a fallback on the card and in the form when the product was not loaded', async () => {
     rules[2].productId = UNLISTED;
     await renderOverview();
 
-    const fallback = 'Product not in this list (ID 44444444)';
+    const fallback = 'Unknown product (ID 44444444)';
     openMenu(fallback);
     fireEvent.click(await screen.findByText('Edit Rule'));
     expect(await screen.findByTestId('editing-product')).toHaveTextContent(fallback);
@@ -241,6 +257,21 @@ describe('AvailabilityOverview card status', () => {
     expect(lemon.queryByText('In effect')).not.toBeInTheDocument();
     expect(lemon.queryByText('Pre-Order')).not.toBeInTheDocument();
     expect(lemon.getByText('Pre-Order when in effect')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['inactive', { active: false }],
+    ['archived', { isArchived: true }],
+    ['private', { visibility: 'PRIVATE' }],
+    ['inactive in its item state', { itemState: 'INACTIVE' }],
+  ])('does not look in effect when the product is %s', async (_case, product) => {
+    rules[2].product = product;
+    await renderOverview();
+    const lemon = within(card('Lemon Tart'));
+
+    expect(lemon.getByText('Product hidden from the store')).toBeInTheDocument();
+    expect(lemon.queryByText('In effect')).not.toBeInTheDocument();
+    expect(lemon.queryByText('Pre-Order')).not.toBeInTheDocument();
   });
 
   it('marks a rule that loses to another rule of the same product, even when that one is filtered out', async () => {
