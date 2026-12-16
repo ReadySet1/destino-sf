@@ -9,8 +9,12 @@
 import { NextResponse } from 'next/server';
 import { getSquareMonitor } from '@/lib/monitoring/square-monitor';
 import { logger } from '@/utils/logger';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 export async function GET() {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     logger.info('📊 Monitoring dashboard requested');
 

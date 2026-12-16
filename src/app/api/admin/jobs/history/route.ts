@@ -2,12 +2,16 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/utils/logger';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 /**
  * Get job execution history
  * TODO: Implement actual job history storage and retrieval
  */
 export async function GET(request: NextRequest) {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     const { searchParams } = new URL(request.url);
     const limit = parseInt(searchParams.get('limit') || '20');
@@ -83,6 +87,9 @@ function generateMockHistory(limit: number, offset: number) {
  * Clear job history (admin function)
  */
 export async function DELETE() {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     // TODO: Implement actual job history cleanup
     logger.info('Job history cleanup requested (not implemented)');

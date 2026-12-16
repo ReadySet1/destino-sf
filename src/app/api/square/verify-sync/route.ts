@@ -12,6 +12,7 @@ import { logger } from '@/utils/logger';
 import { searchCatalogObjects } from '@/lib/square/catalog-api';
 import { prisma, withRetry } from '@/lib/db-unified';
 import type { CategoryMapping, SyncVerificationResult } from '@/types/square-sync';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 // Category mappings from Square to local DB (from enhanced-sync)
 const CATERING_CATEGORY_MAPPINGS = {
@@ -311,6 +312,9 @@ function generateRecommendations(verificationResult: SyncVerificationResult): st
  * Verify sync status between Square and local database
  */
 export async function GET(request: NextRequest) {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     logger.info('🔍 Starting Square sync verification...');
 
@@ -388,6 +392,9 @@ export async function GET(request: NextRequest) {
  * Run verification with optional parameters
  */
 export async function POST(request: NextRequest) {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     const body = await request.json();
     const { categoryFilter, includeDetails = true } = body;

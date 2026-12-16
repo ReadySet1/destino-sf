@@ -9,8 +9,13 @@
 import { NextResponse } from 'next/server';
 import { performanceMonitor } from '@/lib/monitoring/performance';
 import { externalAPITracker } from '@/lib/monitoring/external-api-tracker';
-import { getConcurrencyHealth, concurrencyMetrics, ConcurrencyMetricType } from '@/lib/monitoring/concurrency-metrics';
+import {
+  getConcurrencyHealth,
+  concurrencyMetrics,
+  ConcurrencyMetricType,
+} from '@/lib/monitoring/concurrency-metrics';
 import { errorMonitor } from '@/lib/error-monitoring';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -24,12 +29,15 @@ interface MonitoringOverview {
     errorRate: number;
     throughput: number;
   };
-  externalServices: Record<string, {
-    status: 'healthy' | 'degraded' | 'unhealthy';
-    errorRate: number;
-    avgLatency: number;
-    lastCallAt: string | null;
-  }>;
+  externalServices: Record<
+    string,
+    {
+      status: 'healthy' | 'degraded' | 'unhealthy';
+      errorRate: number;
+      avgLatency: number;
+      lastCallAt: string | null;
+    }
+  >;
   concurrency: {
     healthy: boolean;
     issues: string[];
@@ -48,6 +56,9 @@ interface MonitoringOverview {
 }
 
 export async function GET(): Promise<NextResponse> {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     const timeWindow = 60 * 60 * 1000; // 1 hour
 
@@ -63,12 +74,16 @@ export async function GET(): Promise<NextResponse> {
 
     // Calculate concurrency stats from summary
     const concurrencyStats = {
-      totalLockAcquisitions: (concurrencySummary[ConcurrencyMetricType.PESSIMISTIC_LOCK_ACQUIRED]?.count || 0) +
+      totalLockAcquisitions:
+        (concurrencySummary[ConcurrencyMetricType.PESSIMISTIC_LOCK_ACQUIRED]?.count || 0) +
         (concurrencySummary[ConcurrencyMetricType.OPTIMISTIC_LOCK_SUCCESS]?.count || 0),
-      lockConflicts: (concurrencySummary[ConcurrencyMetricType.PESSIMISTIC_LOCK_TIMEOUT]?.count || 0) +
+      lockConflicts:
+        (concurrencySummary[ConcurrencyMetricType.PESSIMISTIC_LOCK_TIMEOUT]?.count || 0) +
         (concurrencySummary[ConcurrencyMetricType.OPTIMISTIC_LOCK_CONFLICT]?.count || 0),
-      deduplicationsTriggered: concurrencySummary[ConcurrencyMetricType.REQUEST_DEDUPLICATED]?.count || 0,
-      optimisticLockConflicts: concurrencySummary[ConcurrencyMetricType.OPTIMISTIC_LOCK_CONFLICT]?.count || 0,
+      deduplicationsTriggered:
+        concurrencySummary[ConcurrencyMetricType.REQUEST_DEDUPLICATED]?.count || 0,
+      optimisticLockConflicts:
+        concurrencySummary[ConcurrencyMetricType.OPTIMISTIC_LOCK_CONFLICT]?.count || 0,
     };
 
     // Get error statistics

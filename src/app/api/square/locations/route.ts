@@ -1,12 +1,16 @@
 import { NextResponse } from 'next/server';
 import { logger } from '@/utils/logger';
 import { getSquareService } from '@/lib/square/service';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 /**
  * API route to fetch Square location data
  * Uses the optimized Square service layer to prevent build-time API calls
  */
 export async function GET() {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     // Using the service layer instead of direct client access
     const squareService = getSquareService();
