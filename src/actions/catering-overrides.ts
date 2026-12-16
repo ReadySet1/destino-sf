@@ -2,9 +2,15 @@
 
 import { prisma as db } from '@/lib/db-unified';
 import { revalidatePath } from 'next/cache';
+import { verifyAdminAccess } from '@/lib/auth/admin-guard';
 
 // Stub implementations for the new schema
 export async function getEnhancedCateringItem(itemId: string) {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    return null;
+  }
+
   try {
     const item = await db.cateringPackage.findUnique({
       where: { id: itemId },
@@ -35,6 +41,11 @@ export async function getEnhancedCateringItem(itemId: string) {
 }
 
 export async function getItemEditCapabilities(itemId: string) {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    return { canEdit: false, canDelete: false, canOverride: false, reason: auth.error };
+  }
+
   // Stub implementation
   return {
     canEdit: true,
@@ -45,6 +56,11 @@ export async function getItemEditCapabilities(itemId: string) {
 }
 
 export async function updateCateringItemWithOverrides(itemId: string, data: any, overrides: any) {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    return { success: false, error: auth.error };
+  }
+
   try {
     const result = await db.cateringPackage.update({
       where: { id: itemId },

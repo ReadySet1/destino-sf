@@ -5,6 +5,7 @@ import { UserRole as PrismaUserRole } from '@prisma/client';
 import { deleteUserAction, resendPasswordSetupAction } from './actions';
 import { logger } from '@/utils/logger';
 import { createClient } from '@/utils/supabase/server';
+import { verifyAdminAccess } from '@/lib/auth/admin-guard';
 
 import { FormHeader } from '@/components/ui/form/FormHeader';
 import { FormActions } from '@/components/ui/form/FormActions';
@@ -176,6 +177,12 @@ export default async function UsersPage({ params, searchParams }: UserPageProps)
     async function handleDelete(formData: FormData) {
       'use server';
 
+      const auth = await verifyAdminAccess();
+      if (!auth.authorized) {
+        logger.error(`Failed to delete user: ${auth.error}`);
+        return;
+      }
+
       const id = formData.get('id') as string;
 
       if (!id) {
@@ -198,6 +205,12 @@ export default async function UsersPage({ params, searchParams }: UserPageProps)
     // Server action to handle password setup invitation
     async function handleSendPasswordSetup(formData: FormData) {
       'use server';
+
+      const auth = await verifyAdminAccess();
+      if (!auth.authorized) {
+        logger.error(`Failed to send password setup invitation: ${auth.error}`);
+        return;
+      }
 
       const id = formData.get('id') as string;
 
@@ -222,6 +235,11 @@ export default async function UsersPage({ params, searchParams }: UserPageProps)
 
     async function editUser(formData: FormData) {
       'use server';
+
+      const auth = await verifyAdminAccess();
+      if (!auth.authorized) {
+        throw new Error(auth.error);
+      }
 
       const id = formData.get('id') as string;
 

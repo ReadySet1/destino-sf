@@ -3,6 +3,7 @@
 import { Suspense } from 'react';
 import { redirect } from 'next/navigation';
 import { prisma } from '@/lib/db';
+import { verifyAdminAccess } from '@/lib/auth/admin-guard';
 import Link from 'next/link';
 import { Category } from '@/types/product';
 import { logger } from '@/utils/logger';
@@ -18,6 +19,11 @@ export default async function NewProductPage() {
 
   async function createProduct(formData: FormData) {
     'use server';
+
+    const auth = await verifyAdminAccess();
+    if (!auth.authorized) {
+      throw new Error(auth.error);
+    }
 
     const name = formData.get('name') as string;
     const description = formData.get('description') as string;

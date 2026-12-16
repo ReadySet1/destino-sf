@@ -1,6 +1,7 @@
 'use server';
 
 import { prisma } from '@/lib/db';
+import { verifyAdminAccess } from '@/lib/auth/admin-guard';
 import { logger } from '@/utils/logger';
 import { supabaseAdmin } from '@/lib/supabase/admin'; // Import the admin client
 import { UserRole as PrismaUserRole } from '@prisma/client'; // Use generated Prisma types for roles
@@ -10,6 +11,11 @@ import { setupPasswordCallbackUrl } from '@/lib/auth/invite-links';
 // type UserRole = Parameters<typeof prisma.profile.create>[0]['data']['role'];
 
 export async function createUserAction(formData: FormData) {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    return { success: false, error: auth.error };
+  }
+
   const email = formData.get('email') as string;
   const name = formData.get('name') as string;
   const phone = formData.get('phone') as string;
@@ -137,6 +143,11 @@ export async function createUserAction(formData: FormData) {
 // --- Update updateUserAction (Consider refactoring similarly if needed) ---
 
 export async function updateUserAction(formData: FormData) {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    return { success: false, error: auth.error };
+  }
+
   const id = formData.get('id') as string; // This should be the Supabase User ID
   const email = formData.get('email') as string;
   const name = formData.get('name') as string;
@@ -222,6 +233,11 @@ export async function updateUserAction(formData: FormData) {
 export async function deleteUserAction(
   userId: string
 ): Promise<{ success: boolean; error?: string }> {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    return { success: false, error: auth.error };
+  }
+
   if (!userId) {
     logger.warn('deleteUserAction called without userId.');
     return { success: false, error: 'User ID is required for deletion.' };
@@ -278,6 +294,11 @@ export async function deleteUserAction(
 export async function resendPasswordSetupAction(
   userId: string
 ): Promise<{ success: boolean; error?: string }> {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    return { success: false, error: auth.error };
+  }
+
   if (!userId) {
     logger.warn('resendPasswordSetupAction called without userId.');
     return { success: false, error: 'User ID is required.' };
