@@ -198,7 +198,7 @@ export async function handleOrderUpdated(payload: SquareWebhookPayload): Promise
       async () => {
         return await prisma.order.findUnique({
           where: { squareOrderId: data.id },
-          select: { status: true },
+          select: { status: true, fulfillmentType: true },
         });
       },
       3,
@@ -211,6 +211,15 @@ export async function handleOrderUpdated(payload: SquareWebhookPayload): Promise
         `⚠️ Order with squareOrderId ${data.id} not found for order update. Skipping processing until order.created webhook arrives.`
       );
       return;
+    }
+
+    // Local deliveries have no Square fulfillment, so Square can close the order as soon as it is
+    // paid. That is not a completed delivery: the admin sets that status.
+    if (
+      updateData.status === OrderStatus.COMPLETED &&
+      currentOrder.fulfillmentType === 'local_delivery'
+    ) {
+      delete updateData.status;
     }
 
     // Get the previous status for status change alerts
