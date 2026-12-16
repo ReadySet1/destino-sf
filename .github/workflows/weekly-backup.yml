@@ -23,13 +23,29 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
+      # Keep this major version equal to the server's: pg_dump refuses a newer server.
+      # The runner image ships another major, and Debian's pg_dump wrapper can pick
+      # that one, so the versioned bin directory goes first on PATH.
       - name: Install PostgreSQL 17 client
         run: |
-          sudo sh -c 'echo "deb http://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
-          wget -qO- https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo apt-key add -
+          set -euo pipefail
+          . /etc/os-release
+          key=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+          sudo install -d "$(dirname "$key")"
+          sudo curl -fsSL --retry 3 -o "$key" https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          sudo rm -f /etc/apt/sources.list.d/pgdg.list
+          sudo tee /etc/apt/sources.list.d/pgdg.sources > /dev/null <<EOF
+          Types: deb
+          URIs: https://apt.postgresql.org/pub/repos/apt
+          Suites: ${VERSION_CODENAME}-pgdg
+          Architectures: $(dpkg --print-architecture)
+          Components: main
+          Signed-By: $key
+          EOF
           sudo apt-get update
           sudo apt-get install -y postgresql-client-17
-          pg_dump --version
+          /usr/lib/postgresql/17/bin/pg_dump --version
+          echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -46,7 +62,31 @@ jobs:
         env:
           DIRECT_URL: ${{ secrets.SUPABASE_DIRECT_URL }}
           DATABASE_URL: ${{ secrets.SUPABASE_DIRECT_URL }}
+          PGSSLMODE: require
         run: pnpm backup-db
+
+      # `pg_restore --list` only reads the table of contents, so a truncated archive or
+      # a dump of the wrong database would pass it. Read the whole archive and require
+      # rows in the tables a recovery depends on. Row counts stay out of the public log.
+      - name: Verify dump
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          dumps=(backups/database/*.dump)
+          if [ ${#dumps[@]} -ne 1 ]; then
+            echo "::error::Expected exactly one dump, found ${#dumps[@]}"
+            exit 1
+          fi
+          pg_restore --file=/dev/null "${dumps[0]}"
+          for table in public.products public.orders public.profiles auth.users; do
+            rows=$(pg_restore --data-only --schema="${table%%.*}" --table="${table#*.}" --file=- "${dumps[0]}" \
+              | awk '/^\\\.$/ { copying = 0 } copying { n++ } /^COPY / { copying = 1 } END { print n + 0 }')
+            if [ "$rows" -eq 0 ]; then
+              echo "::error::Dump has no rows for ${table}"
+              exit 1
+            fi
+            echo "${table}: has rows"
+          done
 
       - name: Upload dump + metadata to Supabase Storage
         env:
@@ -54,7 +94,8 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           set -euo pipefail
-          WEEK=$(date -u +'%Y-W%V')
+          # %G is the ISO year that belongs to %V; %Y files 2027-01-03 under 2027-W53
+          WEEK=$(date -u +'%G-W%V')
           shopt -s nullglob
           FILES=(backups/database/*.dump backups/database/*.metadata.json)
           if [ ${#FILES[@]} -eq 0 ]; then
@@ -67,6 +108,7 @@ jobs:
             curl --fail-with-body -sS -X POST \
               "${SUPABASE_URL}/storage/v1/object/${BUCKET}/${WEEK}/${name}" \
               -H "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}" \
+              -H "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" \
               -H "Content-Type: application/octet-stream" \
               -H "x-upsert: true" \
               --data-binary @"$f"
