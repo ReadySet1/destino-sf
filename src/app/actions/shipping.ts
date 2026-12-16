@@ -5,7 +5,6 @@ import { Shippo } from 'shippo';
 import { calculateShippingWeight, type CartItemForShipping } from '@/lib/shippingUtils';
 import {
   getShippingRates as libGetShippingRates,
-  createShippingLabel as libCreateLabel,
   trackShipment as libTrackShipment,
   type ShippingRate as LibShippingRate,
 } from '@/lib/shipping';
@@ -125,7 +124,4 @@ export async function getShippingRates(request: any) {
   };
 }
 
-export const createShippingLabel = libCreateLabel;
 export const trackShipment = libTrackShipment;
-
-// (duplicate createShippingLabel function removed)

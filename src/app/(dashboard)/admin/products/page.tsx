@@ -1,6 +1,7 @@
 // src/app/admin/products/page.tsx
 
 import { prisma } from '@/lib/db';
+import { verifyAdminAccess } from '@/lib/auth/admin-guard';
 import Image from 'next/image';
 import Link from 'next/link';
 
@@ -291,6 +292,13 @@ export default async function ProductsPage({ searchParams }: ProductPageProps) {
   async function deleteProduct(formData: FormData) {
     'use server';
 
+    const auth = await verifyAdminAccess();
+    if (!auth.authorized) {
+      return redirect(
+        `/admin/products?status=error&message=${encodeURIComponent(auth.error ?? '')}`
+      );
+    }
+
     const id = formData.get('id') as string;
     const productName = formData.get('productName') as string;
 
@@ -340,6 +348,11 @@ export default async function ProductsPage({ searchParams }: ProductPageProps) {
 
   async function editProduct(formData: FormData) {
     'use server';
+
+    const auth = await verifyAdminAccess();
+    if (!auth.authorized) {
+      throw new Error(auth.error);
+    }
 
     const id = formData.get('id') as string;
 

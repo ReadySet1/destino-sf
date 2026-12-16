@@ -9,6 +9,7 @@ import {
 } from '@/lib/db-unified';
 import { isBuildTime, safeBuildTimeOperation } from '@/lib/build-time-utils';
 import { syncCustomerToProfile } from '@/lib/profile-sync';
+import { verifyAdminAccess } from '@/lib/auth/admin-guard';
 import {
   type CateringPackage,
   CateringPackageType,
@@ -217,6 +218,11 @@ export async function createCateringPackage(data: {
   dietaryOptions: string[];
   items?: { itemId: string; quantity: number }[];
 }): Promise<{ success: boolean; error?: string; id?: string }> {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    return { success: false, error: auth.error };
+  }
+
   try {
     const newPackage = await db.cateringPackage.create({
       data: {
@@ -269,6 +275,11 @@ export async function updateCateringPackage(
     featuredOrder?: number;
   }
 ): Promise<{ success: boolean; error?: string }> {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    return { success: false, error: auth.error };
+  }
+
   try {
     await db.cateringPackage.update({
       where: {
@@ -1224,6 +1235,11 @@ export async function createBoxedLunchPackages(): Promise<{
   error?: string;
   packages?: any[];
 }> {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    return { success: false, error: auth.error };
+  }
+
   // TODO: Implement boxed lunch package creation
   return { success: false, error: 'Boxed lunch packages not yet implemented' };
 }
@@ -1233,6 +1249,11 @@ export async function createBoxedLunchProteins(): Promise<{
   error?: string;
   proteins?: any[];
 }> {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    return { success: false, error: auth.error };
+  }
+
   // TODO: Implement boxed lunch protein creation
   return { success: false, error: 'Boxed lunch proteins not yet implemented' };
 }
@@ -1242,6 +1263,11 @@ export async function createBoxedLunchAddOns(): Promise<{
   error?: string;
   addOns?: any[];
 }> {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    return { success: false, error: auth.error };
+  }
+
   // TODO: Implement boxed lunch add-ons creation
   return { success: false, error: 'Boxed lunch add-ons not yet implemented' };
 }
@@ -1251,6 +1277,11 @@ export async function createBoxedLunchSalads(): Promise<{
   error?: string;
   salads?: any[];
 }> {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    return { success: false, error: auth.error };
+  }
+
   // TODO: Implement boxed lunch salads creation
   return { success: false, error: 'Boxed lunch salads not yet implemented' };
 }
@@ -1272,6 +1303,11 @@ export async function initializeBoxedLunchData(): Promise<{
   error?: string;
   message?: string;
 }> {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    return { success: false, error: auth.error };
+  }
+
   // TODO: Implement boxed lunch data initialization
   return { success: false, error: 'Boxed lunch data initialization not yet implemented' };
 }
@@ -1341,6 +1377,11 @@ export async function initializeBoxedLunchDataAction(): Promise<{
   error?: string;
   message?: string;
 }> {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    return { success: false, error: auth.error };
+  }
+
   // TODO: Implement boxed lunch data initialization action
   return { success: false, error: 'Boxed lunch data initialization action not yet implemented' };
 }

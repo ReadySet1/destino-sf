@@ -1,6 +1,7 @@
 'use server';
 
 import { prisma } from '@/lib/db';
+import { verifyAdminAccess } from '@/lib/auth/admin-guard';
 import { Address } from '../types/address';
 
 /**
@@ -225,6 +226,11 @@ export async function calculateDeliveryFeeAction(
  * SERVER ACTION: Clear delivery zones cache (useful for testing or when zones are updated)
  */
 export async function clearDeliveryZonesCacheAction(): Promise<void> {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    throw new Error(auth.error);
+  }
+
   deliveryZonesCache = null;
   cacheTimestamp = 0;
 }
