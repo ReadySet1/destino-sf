@@ -159,42 +159,43 @@ function SingleRuleCard({
     >
       <CardHeader className="pb-4">
         <div className="flex items-start justify-between gap-4">
-          {/* Left: Product, Rule Name & Metadata */}
-          <div className="flex-1 min-w-0 space-y-2">
-            <div className="flex items-center gap-2">
-              <h3 className="text-lg font-semibold text-gray-900 truncate">
-                {getRuleProductName(products, rule.productId)}
-              </h3>
-              {highPriority && (
-                <Badge variant="outline" className="bg-red-50 text-red-700 border-red-200">
-                  <AlertCircle className="w-3 h-3 mr-1" />
-                  High Priority
-                </Badge>
-              )}
-            </div>
-
-            <p className="text-sm text-gray-600 truncate">{ruleName}</p>
-
-            {/* Schedule & Type */}
-            <div className="flex items-center gap-3 text-sm text-gray-600">
-              <div className="flex items-center gap-1.5">
-                {getRuleIcon(rule.ruleType as RuleType)}
-                <span>{getRuleTypeLabel(rule.ruleType as RuleType)}</span>
+          {/* On phones the badges go below the text, so the product name is always readable */}
+          <div className="flex flex-1 min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+            {/* Product, Rule Name & Metadata */}
+            <div className="min-w-0 space-y-2 sm:flex-1">
+              <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+                <h3 className="min-w-0 break-words text-lg font-semibold text-gray-900 sm:truncate">
+                  {getRuleProductName(products, rule.productId)}
+                </h3>
+                {highPriority && (
+                  <Badge variant="outline" className="bg-red-50 text-red-700 border-red-200">
+                    <AlertCircle className="w-3 h-3 mr-1" />
+                    High Priority
+                  </Badge>
+                )}
               </div>
-              <Separator orientation="vertical" className="h-4" />
-              <span>{getScheduleDisplay()}</span>
-              {!inEffect && (
-                <>
-                  <Separator orientation="vertical" className="h-4" />
-                  <span>{stateLabel} when in effect</span>
-                </>
-              )}
-            </div>
-          </div>
 
-          {/* Right: State & Actions */}
-          <div className="flex items-start gap-2">
-            <div className="flex flex-col items-end gap-2">
+              <p className="text-sm text-gray-600 truncate">{ruleName}</p>
+
+              {/* Schedule & Type */}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-600">
+                <div className="flex items-center gap-1.5">
+                  {getRuleIcon(rule.ruleType as RuleType)}
+                  <span>{getRuleTypeLabel(rule.ruleType as RuleType)}</span>
+                </div>
+                <Separator orientation="vertical" className="h-4" />
+                <span>{getScheduleDisplay()}</span>
+                {!inEffect && (
+                  <>
+                    <Separator orientation="vertical" className="h-4" />
+                    <span>{stateLabel} when in effect</span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* State */}
+            <div className="flex flex-wrap items-center gap-2 sm:flex-col sm:items-end">
               {/* State Badge: only when the public site applies it */}
               {inEffect && (
                 <Badge
@@ -231,47 +232,48 @@ function SingleRuleCard({
                 </Badge>
               )}
             </div>
-
-            {/* Actions Menu */}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity"
-                >
-                  <MoreVertical className="h-4 w-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48">
-                <DropdownMenuItem onClick={() => onEdit(rule)} className="cursor-pointer">
-                  <Edit className="h-4 w-4 mr-2" />
-                  Edit Rule
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => onToggleEnabled(rule)} className="cursor-pointer">
-                  {rule.enabled ? (
-                    <>
-                      <EyeOff className="h-4 w-4 mr-2" />
-                      Disable rule
-                    </>
-                  ) : (
-                    <>
-                      <Eye className="h-4 w-4 mr-2" />
-                      Enable rule
-                    </>
-                  )}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  onClick={() => rule.id && onDelete(rule.id)}
-                  className="cursor-pointer text-red-600 focus:text-red-600"
-                >
-                  <Trash2 className="h-4 w-4 mr-2" />
-                  Delete Rule
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
           </div>
+
+          {/* Actions Menu: always visible on touch screens, which have no hover */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`Actions for ${getRuleProductName(products, rule.productId)}`}
+                className="h-8 w-8 shrink-0 transition-opacity focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
+              >
+                <MoreVertical className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuItem onClick={() => onEdit(rule)} className="cursor-pointer">
+                <Edit className="h-4 w-4 mr-2" />
+                Edit Rule
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => onToggleEnabled(rule)} className="cursor-pointer">
+                {rule.enabled ? (
+                  <>
+                    <EyeOff className="h-4 w-4 mr-2" />
+                    Disable rule
+                  </>
+                ) : (
+                  <>
+                    <Eye className="h-4 w-4 mr-2" />
+                    Enable rule
+                  </>
+                )}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onClick={() => rule.id && onDelete(rule.id)}
+                className="cursor-pointer text-red-600 focus:text-red-600"
+              >
+                <Trash2 className="h-4 w-4 mr-2" />
+                Delete Rule
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </CardHeader>
     </Card>

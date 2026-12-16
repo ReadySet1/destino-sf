@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { FormSection } from '@/components/ui/form/FormSection';
 import { AvailabilityStatCard } from '@/components/admin/availability/AvailabilityStatCard';
@@ -55,6 +55,15 @@ export function AvailabilityOverview() {
   const [showRuleForm, setShowRuleForm] = useState(false);
   const [editingRule, setEditingRule] = useState<AvailabilityRule | null>(null);
   const [selectedProductId, setSelectedProductId] = useState<string>('');
+  const formRef = useRef<HTMLDivElement>(null);
+
+  // The form replaces the list, so the page would otherwise keep the scroll position of the
+  // card and open below the product name.
+  useEffect(() => {
+    if (showRuleForm) {
+      formRef.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [showRuleForm]);
 
   // Parse search params for filters
   const searchTerm = searchParams.get('search') || '';
@@ -243,7 +252,7 @@ export function AvailabilityOverview() {
   // If showing the form, render it exclusively
   if (showRuleForm) {
     return (
-      <div className="space-y-4 mt-8">
+      <div ref={formRef} className="space-y-4 mt-8 scroll-mt-20">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-2xl font-bold text-gray-900">

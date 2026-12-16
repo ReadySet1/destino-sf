@@ -218,6 +218,20 @@ describe('AvailabilityOverview rule cards', () => {
     expect(await screen.findByTestId('editing-product')).toHaveTextContent(fallback);
   });
 
+  it('brings the edited product into view when its card is far down the list', async () => {
+    const scrollIntoView = jest.spyOn(window.HTMLElement.prototype, 'scrollIntoView');
+    await renderOverview();
+    openMenu('Lemon Tart');
+    scrollIntoView.mockClear();
+    fireEvent.click(await screen.findByText('Edit Rule'));
+
+    const product = await screen.findByTestId('editing-product');
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
+    expect(scrollIntoView.mock.contexts.some(el => (el as HTMLElement).contains(product))).toBe(
+      true
+    );
+  });
+
   it('does not show an edited product when creating a rule', async () => {
     await renderOverview();
     fireEvent.click(screen.getByRole('button', { name: 'Create New Rule' }));
