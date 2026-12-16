@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { squareClient } from '@/lib/square/client';
 import { logger } from '@/utils/logger';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 // Define interfaces for Square catalog objects
 interface SquareCatalogObject {
@@ -20,6 +21,9 @@ interface SquareCatalogObject {
 }
 
 export async function GET(request: NextRequest) {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     // Get the search query from query parameters
     const query = request.nextUrl.searchParams.get('q');

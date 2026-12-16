@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { alertService } from '@/lib/alerts';
 import { prisma, withRetry } from '@/lib/db-unified';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 export async function POST(request: NextRequest) {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     const body = await request.json();
     const { type, ...data } = body;
@@ -145,6 +149,9 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   const { searchParams } = new URL(request.url);
   const type = searchParams.get('type');
   const days = parseInt(searchParams.get('days') || '7');

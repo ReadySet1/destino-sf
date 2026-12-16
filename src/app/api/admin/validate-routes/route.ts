@@ -97,7 +97,8 @@ async function validateSquareRoutes(validations: RouteValidation[], criticalIssu
       method: 'HEAD',
     });
 
-    if (response.ok) {
+    // Without a session the route answers 401, which proves it is up and protected
+    if (response.ok || response.status === 401) {
       validations.push({
         path: '/api/square/sync',
         status: 'healthy',

@@ -3,8 +3,12 @@
 import { NextResponse } from 'next/server';
 import { createTestProducts } from '@/lib/square/seed';
 import { logger } from '@/utils/logger';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 export async function POST() {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     logger.info('Starting Square seed process');
     const result = await createTestProducts();
@@ -28,6 +32,9 @@ export async function POST() {
 }
 
 export async function GET() {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   return NextResponse.json({
     message: 'Use POST method to create test products',
     instructions:

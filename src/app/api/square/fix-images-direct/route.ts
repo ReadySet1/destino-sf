@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma, withRetry } from '@/lib/db-unified';
 import { logger } from '@/utils/logger';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 interface SquareCatalogObject {
   id: string;
@@ -18,6 +19,9 @@ interface SquareCatalogObject {
 }
 
 export async function POST() {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     // Usar directamente las variables de entorno
     const useSandbox = process.env.USE_SQUARE_SANDBOX === 'true';
