@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { CateringDuplicateDetector } from '@/lib/catering-duplicate-detector';
 import { searchCatalogObjects } from '@/lib/square/catalog-api';
 import { prisma, withRetry } from '@/lib/db-unified';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 // Explicit Vercel runtime configuration
 export const runtime = 'nodejs';
@@ -400,6 +401,9 @@ async function syncMissingItems(): Promise<{
  * Enhanced sync endpoint that processes all missing catering items
  */
 export async function POST(request: NextRequest) {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     logger.info('🚀 Enhanced sync POST request received');
 
@@ -502,6 +506,9 @@ export async function POST(request: NextRequest) {
  * Get information about the enhanced sync endpoint
  */
 export async function GET() {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   return NextResponse.json({
     success: true,
     info: {

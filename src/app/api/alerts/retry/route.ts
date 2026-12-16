@@ -3,6 +3,7 @@ import { prisma, withRetry } from '@/lib/db-unified';
 import { AlertService } from '@/lib/alerts';
 import { AlertStatus } from '@prisma/client';
 import { z } from 'zod';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 interface RetryResponse {
   success: boolean;
@@ -20,7 +21,12 @@ const RetryRequestSchema = z.object({
  * POST /api/alerts/retry
  * Retry failed email alerts
  */
-export async function POST(request: NextRequest): Promise<NextResponse<RetryResponse>> {
+export async function POST(
+  request: NextRequest
+): Promise<NextResponse<RetryResponse | { error?: string }>> {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     const body = await request.json();
     const { alertIds, maxRetries, retryAllFailed } = RetryRequestSchema.parse(body);
@@ -221,17 +227,23 @@ export async function POST(request: NextRequest): Promise<NextResponse<RetryResp
  * Get retry statistics and eligibility
  */
 export async function GET(request: NextRequest): Promise<
-  NextResponse<{
-    eligibleForRetry: number;
-    totalFailed: number;
-    exceeededMaxRetries: number;
-    stats: Array<{
-      type: string;
-      failed: number;
-      eligibleForRetry: number;
-    }>;
-  }>
+  NextResponse<
+    | {
+        eligibleForRetry: number;
+        totalFailed: number;
+        exceeededMaxRetries: number;
+        stats: Array<{
+          type: string;
+          failed: number;
+          eligibleForRetry: number;
+        }>;
+      }
+    | { error?: string }
+  >
 > {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     const maxRetries = 3; // Default max retries
 

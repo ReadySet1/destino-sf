@@ -1,8 +1,12 @@
 import { NextResponse } from 'next/server';
 import { createTestItem } from '@/lib/square/quickstart';
 import { logger } from '@/utils/logger';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 export async function POST() {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     const result = await createTestItem();
     return NextResponse.json({

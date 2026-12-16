@@ -68,26 +68,20 @@ test.describe('Square writeback: cron worker endpoint', () => {
 });
 
 test.describe('Square writeback: /api/square/create-sample gating', () => {
-  test('returns 409 when writeback is disabled', async ({ request }) => {
-    test.skip(
-      process.env.ENABLE_SQUARE_WRITEBACK === 'true',
-      'Writeback currently enabled — gating test does not apply'
-    );
-
+  test('returns 401 without an admin session', async ({ request }) => {
     const res = await request.post('/api/square/create-sample', {
       data: { name: 'E2E Sample', price: 1.23 },
     });
-    expect(res.status()).toBe(409);
-    const body = await res.json();
-    expect(body.success).toBe(false);
-    expect(body.error).toMatch(/writeback is disabled/i);
+    expect(res.status()).toBe(401);
   });
 });
 
 test.describe('Square writeback: admin archive endpoint contract', () => {
   test('GET archive status requires authentication', async ({ request }) => {
     // Without a signed-in cookie the route returns 401
-    const res = await request.get('/api/admin/products/00000000-0000-0000-0000-000000000000/archive');
+    const res = await request.get(
+      '/api/admin/products/00000000-0000-0000-0000-000000000000/archive'
+    );
     expect([401, 404]).toContain(res.status());
   });
 
@@ -122,7 +116,10 @@ test.describe('Square writeback: full Sandbox flow', () => {
     process.env.ENABLE_SQUARE_WRITEBACK === 'true' &&
     !!process.env.E2E_TEST_CATEGORY_ID;
 
-  test.skip(!hasAllCreds, 'Full writeback E2E requires admin creds + Sandbox token + feature flag on');
+  test.skip(
+    !hasAllCreds,
+    'Full writeback E2E requires admin creds + Sandbox token + feature flag on'
+  );
 
   test('admin creates a product and it propagates to Square Sandbox', async ({ page, request }) => {
     // TODO(phase-2): implement once admin login fixtures + Sandbox cleanup hooks

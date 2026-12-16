@@ -24,6 +24,7 @@ import { prisma, withRetry, withTransaction } from '@/lib/db-unified';
 import { archiveRemovedSquareProducts } from '@/lib/square/archive-handler';
 import type { SyncVerificationResult } from '@/types/square-sync';
 import pLimit from 'p-limit';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 // Explicit Vercel runtime configuration
 export const runtime = 'nodejs';
@@ -1708,6 +1709,9 @@ async function fixSharePlatterVariantsOnly(): Promise<{
  * Unified sync endpoint with single source of truth approach
  */
 export async function POST(request: NextRequest) {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   let syncLogId: string | null = null;
 
   try {
@@ -1921,6 +1925,9 @@ export async function POST(request: NextRequest) {
  * Get information about the unified sync endpoint
  */
 export async function GET() {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   return NextResponse.json({
     success: true,
     info: {

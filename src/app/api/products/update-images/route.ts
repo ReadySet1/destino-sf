@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, withRetry } from '@/lib/db-unified';
 import { revalidateTag } from 'next/cache';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 export async function POST(request: NextRequest) {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     const { productId, images } = await request.json();
 
