@@ -2,6 +2,7 @@
 
 import { createClient } from '@/utils/supabase/server';
 import { prisma } from '@/lib/db';
+import { verifyAdminAccess } from '@/lib/auth/admin-guard';
 import { revalidatePath } from 'next/cache';
 import { OrderStatus, Prisma, PaymentMethod } from '@prisma/client';
 import { z } from 'zod';
@@ -362,6 +363,11 @@ export async function updateOrderPayment(
   paymentStatus: 'PAID' | 'FAILED' = 'PAID',
   notes?: string
 ) {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    throw new Error(auth.error);
+  }
+
   try {
     // Get the current order status before updating
     const currentOrder = await prisma.order.findUnique({
@@ -2153,6 +2159,11 @@ export async function getArchivedOrders(params: {
   totalPages: number;
   error?: string;
 }> {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    return { success: false, orders: [], totalCount: 0, totalPages: 0, error: auth.error };
+  }
+
   try {
     const { page = 1, search = '', type = 'all', reason, archivedBy, startDate, endDate } = params;
 
