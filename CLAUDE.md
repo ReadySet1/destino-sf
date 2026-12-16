@@ -634,12 +634,15 @@ The following architectural changes were made during the Q2 2026 audit (see `doc
 
 - **All admin API routes require `verifyAdminAccess()`** from `src/lib/auth/admin-guard.ts`
 - When adding new admin routes, always include the guard at the top of every handler:
+
   ```typescript
   const adminCheck = await verifyAdminAccess();
   if (adminCheck.error) {
     return NextResponse.json({ error: adminCheck.error }, { status: adminCheck.status });
   }
   ```
+
+- The same rule covers Server Actions: every admin `'use server'` function starts with `verifyAdminAccess()` (enforced by `src/__tests__/app/actions/admin-only-actions.test.ts`)
 
 ### Test/Debug Routes
 

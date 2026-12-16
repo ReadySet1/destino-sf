@@ -1,4 +1,5 @@
-import { getShippingRates, createShippingLabel } from '@/app/actions/shipping';
+import { getShippingRates } from '@/app/actions/shipping';
+import { createShippingLabel } from '@/lib/shipping';
 import { calculateShippingWeight } from '@/lib/shippingUtils';
 
 // Mock dependencies
