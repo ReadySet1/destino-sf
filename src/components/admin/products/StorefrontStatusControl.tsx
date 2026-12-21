@@ -188,24 +188,19 @@ export function StorefrontStatusControl({
         ))}
       </div>
       {line && <p className="text-xs text-gray-500 whitespace-normal">{line}</p>}
-      <div className="flex flex-wrap items-center gap-x-2 text-xs">
+      <div className="flex flex-col items-start gap-0.5 text-xs">
         {coversRules && (
-          <>
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={restoreScheduledDates}
-              className={cn(
-                'text-indigo-600 hover:text-indigo-900',
-                disabled && 'cursor-not-allowed opacity-60'
-              )}
-            >
-              Use scheduled dates
-            </button>
-            <span aria-hidden="true" className="text-gray-300">
-              ·
-            </span>
-          </>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={restoreScheduledDates}
+            className={cn(
+              'text-indigo-600 hover:text-indigo-900',
+              disabled && 'cursor-not-allowed opacity-60'
+            )}
+          >
+            Use scheduled dates
+          </button>
         )}
         <Link
           href={`/admin/products/availability?productId=${productId}`}

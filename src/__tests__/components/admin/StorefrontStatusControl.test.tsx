@@ -262,6 +262,12 @@ describe('StorefrontStatusControl over other rules', () => {
     expect(screen.getByRole('button', BUTTON)).toBeEnabled();
   });
 
+  it('puts the button and the advanced rules link on lines of their own', () => {
+    const { container } = renderCovering();
+    expect(screen.getByRole('link', { name: 'Advanced rules' })).toBeInTheDocument();
+    expect(container).not.toHaveTextContent('·');
+  });
+
   it('shows neither without other rules', () => {
     renderControl(manualStatus());
     expect(screen.queryByText(LINE)).not.toBeInTheDocument();
