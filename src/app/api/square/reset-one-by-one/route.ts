@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, withRetry } from '@/lib/db-unified';
 import { logger } from '@/utils/logger';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 export async function GET(request: NextRequest) {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     // Get all products with Square IDs
     const products = await prisma.product.findMany({

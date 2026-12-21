@@ -3,6 +3,7 @@ import { prisma, withRetry } from '@/lib/db-unified';
 import { squareClient } from '@/lib/square/client';
 import { logger } from '@/utils/logger';
 import { Decimal } from '@prisma/client/runtime/library';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 // Define types for Square objects
 interface SquareCatalogObject {
@@ -100,6 +101,9 @@ function addCacheBustingParam(url: string): string {
 }
 
 export async function GET(request: NextRequest) {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     // Get product ID from query param
     const productId = request.nextUrl.searchParams.get('id');

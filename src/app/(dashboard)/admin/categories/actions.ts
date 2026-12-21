@@ -1,6 +1,7 @@
 'use server';
 
 import { prisma } from '@/lib/db';
+import { verifyAdminAccess } from '@/lib/auth/admin-guard';
 import { JsonValue } from '@prisma/client/runtime/library';
 import { revalidatePath } from 'next/cache';
 
@@ -22,6 +23,11 @@ interface Category {
 }
 
 export async function getCategories(): Promise<Category[]> {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    return [];
+  }
+
   try {
     const categories = await prisma.category.findMany({
       orderBy: {
@@ -54,6 +60,11 @@ export async function createCategoryAction(
   prevState: ActionResult, // Add prevState argument
   formData: FormData
 ): Promise<ActionResult> {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    return { success: false, message: auth.error };
+  }
+
   const name = formData.get('name');
   const description = formData.get('description');
   const orderRaw = formData.get('order');
@@ -131,6 +142,11 @@ export async function deleteCategoryAction(
   prevState: ActionResult, // First arg: previous state (required by useActionState)
   formData: FormData // Second arg: form payload
 ): Promise<ActionResult> {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    return { success: false, message: auth.error };
+  }
+
   const rawId = formData.get('id');
 
   // Validate ID input

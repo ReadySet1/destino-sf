@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
-import { getShippingRates, createShippingLabel } from '@/app/actions/shipping';
+import { getShippingRates } from '@/app/actions/shipping';
+import { createShippingLabel } from '@/lib/shipping';
 import { Shippo } from 'shippo';
 import * as shippingUtils from '@/lib/shippingUtils';
 import {

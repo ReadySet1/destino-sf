@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/utils/logger';
 import { createClient } from '@/utils/supabase/server';
 import { prisma, withRetry } from '@/lib/db-unified';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 /**
  * GET /api/square/categories
@@ -16,6 +17,9 @@ import { prisma, withRetry } from '@/lib/db-unified';
  * Requires admin authentication
  */
 export async function GET(request: NextRequest) {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     // Check authentication and admin role
     const supabase = await createClient();

@@ -3,6 +3,7 @@ import { prisma, withRetry } from '@/lib/db-unified';
 import { squareClient } from '@/lib/square/client';
 import { directCatalogApi } from '@/lib/square/catalog-api';
 import { logger } from '@/utils/logger';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 // Process Square image URLs to make them accessible
 function processSquareImageUrl(url: string): string {
@@ -166,6 +167,9 @@ async function fetchImagesForProduct(squareId: string): Promise<string[]> {
  * This will update products with no images using information from Square
  */
 export async function POST(request: NextRequest) {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     // Get request params to allow toggling sandbox mode
     const searchParams = request.nextUrl.searchParams;
@@ -322,6 +326,9 @@ export async function POST(request: NextRequest) {
 }
 
 export const GET = async (request: NextRequest) => {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   // Get request parameters
   const searchParams = request.nextUrl.searchParams;
   const tempToken = searchParams.get('token');

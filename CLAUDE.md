@@ -77,7 +77,6 @@ pnpm format                    # Format with Prettier
 
 ```bash
 pnpm square-sync               # Sync products from Square catalog
-pnpm square-sync-api           # Trigger sync via API endpoint
 ```
 
 ### Utility Scripts
@@ -285,7 +284,7 @@ See `.env.example` and `docs/ENV_TEMPLATE_SQUARE.md` for complete setup.
 
 To override a `syncLocked` product:
 
-- API: `POST /api/square/sync` with body `{ "options": { "forceImageUpdate": true } }`.
+- API (needs an admin session): `POST /api/square/sync` with body `{ "options": { "forceImageUpdate": true } }`.
 - CLI: `pnpm square-sync --force-images`.
 
 Never hand-roll "manual image" heuristics based on URL patterns — use the `syncLocked` column.
@@ -635,12 +634,15 @@ The following architectural changes were made during the Q2 2026 audit (see `doc
 
 - **All admin API routes require `verifyAdminAccess()`** from `src/lib/auth/admin-guard.ts`
 - When adding new admin routes, always include the guard at the top of every handler:
+
   ```typescript
   const adminCheck = await verifyAdminAccess();
   if (adminCheck.error) {
     return NextResponse.json({ error: adminCheck.error }, { status: adminCheck.status });
   }
   ```
+
+- The same rule covers Server Actions: every admin `'use server'` function starts with `verifyAdminAccess()` (enforced by `src/__tests__/app/actions/admin-only-actions.test.ts`)
 
 ### Test/Debug Routes
 
