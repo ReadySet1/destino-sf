@@ -268,6 +268,16 @@ export class AvailabilityQueries {
           updatedByProfile: {
             select: { id: true, name: true, email: true },
           },
+          // The admin names each rule by its product and checks if the store can show it
+          product: {
+            select: {
+              name: true,
+              active: true,
+              isArchived: true,
+              visibility: true,
+              itemState: true,
+            },
+          },
         },
         orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],
       });
