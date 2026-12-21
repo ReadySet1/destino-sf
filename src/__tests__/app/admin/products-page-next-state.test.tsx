@@ -1,7 +1,6 @@
 /**
  * The products page tells the control what the store shows once the current status ends.
  */
-import React from 'react';
 import { AvailabilityState, RuleType, type AvailabilityRule } from '@/types/availability';
 import { MANUAL_RULE_NAME, MANUAL_RULE_PRIORITY } from '@/lib/availability/manual-status';
 
