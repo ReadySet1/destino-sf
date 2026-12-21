@@ -9,6 +9,7 @@ import type {
   CustomerFeedbackRequestData,
   ContactFormReceivedData,
 } from '@/types/alerts';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 // Maximum message length to prevent abuse
 const MAX_MESSAGE_LENGTH = 5000;
@@ -260,6 +261,9 @@ export async function OPTIONS(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   const { searchParams } = new URL(request.url);
   const orderId = searchParams.get('orderId');
   const customerEmail = searchParams.get('email');

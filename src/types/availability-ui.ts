@@ -12,19 +12,6 @@ export interface AvailabilityFilterState {
 }
 
 /**
- * Product row data for availability tables
- */
-export interface AvailabilityProductTableRow {
-  id: string;
-  name: string;
-  price: number;
-  category: string;
-  categoryId?: string;
-  currentState: AvailabilityState;
-  rulesCount: number;
-}
-
-/**
  * Statistics card data
  */
 export interface AvailabilityStatCardData {
@@ -56,16 +43,6 @@ export interface AvailabilityActivityItem {
     affectedCount?: number;
   };
 }
-
-/**
- * Bulk action options
- */
-export type AvailabilityBulkAction =
-  | 'create_rule'
-  | 'delete_rules'
-  | 'enable_rules'
-  | 'disable_rules'
-  | 'export';
 
 /**
  * Rule table row data

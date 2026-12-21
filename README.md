@@ -210,7 +210,6 @@ pnpm prisma migrate    # Run migrations
 
 # Specialized Tasks
 pnpm square-sync       # Sync products from Square (CLI)
-pnpm square-sync-api   # Trigger sync via local API endpoint
 pnpm backup-db         # Snapshot the configured database
 pnpm diagnose-db       # Diagnose DB connection issues
 pnpm clean-orders:preview  # Preview test-order cleanup (dry-run)

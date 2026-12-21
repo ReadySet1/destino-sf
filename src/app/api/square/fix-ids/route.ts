@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma, withRetry } from '@/lib/db-unified';
 import { squareClient } from '@/lib/square/client';
 import { logger } from '@/utils/logger';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 // Comparar dos strings, ignorando diferencias de mayúsculas/minúsculas y acentos
 function normalizeString(str: string): string {
@@ -65,6 +66,9 @@ interface SquareCatalogObject {
 }
 
 export async function GET(request: NextRequest) {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     // Umbral de similitud (0.7 = 70% similar)
     const threshold = Number(request.nextUrl.searchParams.get('threshold') || '0.7');

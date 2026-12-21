@@ -287,6 +287,11 @@ export async function bulkUpdateAvailability(
 export async function getProductAvailability(
   productId: string
 ): Promise<{ success: boolean; data?: AvailabilityEvaluation; error?: string }> {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    return { success: false, error: auth.error };
+  }
+
   try {
     const rules = await AvailabilityQueries.getProductRules(productId);
     const evaluation = await AvailabilityEngine.evaluateProduct(productId, rules);
@@ -312,6 +317,11 @@ export async function previewAvailabilityChanges(
   productId: string,
   draftRules: AvailabilityRule[]
 ): Promise<{ success: boolean; data?: AvailabilityEvaluation; error?: string }> {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    return { success: false, error: auth.error };
+  }
+
   try {
     // Validate all draft rules
     for (const rule of draftRules) {
@@ -423,6 +433,11 @@ export async function processPendingChanges(): Promise<{ success: boolean; error
 export async function getProductRuleConflicts(
   productId: string
 ): Promise<{ success: boolean; data?: any; error?: string }> {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    return { success: false, error: auth.error };
+  }
+
   try {
     const result = await AvailabilityQueries.getRulesWithConflicts(productId);
 
@@ -448,6 +463,11 @@ export async function getAvailabilityStatistics(): Promise<{
   data?: any;
   error?: string;
 }> {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    return { success: false, error: auth.error };
+  }
+
   try {
     const stats = await AvailabilityQueries.getRuleStatistics();
 

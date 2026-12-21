@@ -4,11 +4,15 @@ import { NextResponse } from 'next/server';
 import { AvailabilityProcessor } from '@/lib/jobs/availability-processor';
 import { prisma } from '@/lib/db-unified';
 import { logger } from '@/utils/logger';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 /**
  * Get current job status and health metrics
  */
 export async function GET() {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     // Get processor status
     const processorStatus = AvailabilityProcessor.getStatus();
@@ -85,6 +89,9 @@ export async function GET() {
  * Health check endpoint
  */
 export async function HEAD() {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   const processorStatus = AvailabilityProcessor.getStatus();
 
   // Return 200 if healthy, 503 if not

@@ -1,4 +1,9 @@
-'use server';
+/**
+ * Shipping label operations for server code (checkout, Square webhooks).
+ *
+ * This module is deliberately not a Server Action module: those callers have no admin session.
+ * The admin UI uses the checked actions in `src/app/(dashboard)/admin/orders/actions.ts`.
+ */
 
 import { prisma } from '@/lib/db';
 import { OrderStatus } from '@prisma/client';
@@ -586,7 +591,7 @@ function findBestMatchingRate(rates: any[], originalCarrier?: string): any {
 }
 
 /**
- * Server action to refresh and retry label creation
+ * Refresh the rate and retry label creation
  */
 export async function refreshAndRetryLabel(orderId: string): Promise<ShippingLabelResponse> {
   console.log(`🔄 Manual refresh and retry for Order ID: ${orderId}`);
@@ -706,7 +711,7 @@ export async function forceRetryLabelPurchase(
 }
 
 /**
- * Admin action to release a stuck label lock without attempting purchase
+ * Release a stuck label lock without attempting purchase
  * Use this to clear a lock when you don't want to immediately retry
  */
 export async function releaseLabelLock(orderId: string): Promise<{ success: boolean; message: string }> {

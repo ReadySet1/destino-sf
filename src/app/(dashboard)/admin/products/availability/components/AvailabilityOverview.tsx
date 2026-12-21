@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { FormSection } from '@/components/ui/form/FormSection';
 import { AvailabilityStatCard } from '@/components/admin/availability/AvailabilityStatCard';
@@ -9,6 +9,7 @@ import { AvailabilityForm } from '@/components/admin/availability/AvailabilityFo
 import { RuleCard } from '@/app/(dashboard)/admin/products/availability/rules/components/RuleCard';
 import { AvailabilityActivityItem } from '@/types/availability-ui';
 import { AvailabilityRule } from '@/types/availability';
+import type { StatusRule } from '@/lib/availability/rule-status';
 import {
   Calendar,
   Clock,
@@ -21,7 +22,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { getAvailabilityStatistics } from '@/actions/availability';
-import { getRelativeTimeString } from '@/lib/availability-helpers';
+import { getRelativeTimeString, getRuleProductName } from '@/lib/availability-helpers';
 
 interface AvailabilityStats {
   totalRules: number;
@@ -54,6 +55,15 @@ export function AvailabilityOverview() {
   const [showRuleForm, setShowRuleForm] = useState(false);
   const [editingRule, setEditingRule] = useState<AvailabilityRule | null>(null);
   const [selectedProductId, setSelectedProductId] = useState<string>('');
+  const formRef = useRef<HTMLDivElement>(null);
+
+  // The form replaces the list, so the page would otherwise keep the scroll position of the
+  // card and open below the product name.
+  useEffect(() => {
+    if (showRuleForm) {
+      formRef.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [showRuleForm]);
 
   // Parse search params for filters
   const searchTerm = searchParams.get('search') || '';
@@ -64,7 +74,7 @@ export function AvailabilityOverview() {
   useEffect(() => {
     loadStats();
     loadRecentActivity();
-    loadRulesAndProducts();
+    loadRules();
   }, []);
 
   const loadStats = async () => {
@@ -84,7 +94,7 @@ export function AvailabilityOverview() {
     }
   };
 
-  const loadRulesAndProducts = async () => {
+  const loadRules = async () => {
     try {
       setIsLoadingRules(true);
 
@@ -94,30 +104,20 @@ export function AvailabilityOverview() {
         throw new Error('Failed to load rules');
       }
       const rulesData = await rulesResponse.json();
-      const rulesArray = rulesData.success ? rulesData.data : [];
+      const rulesArray: StatusRule[] = rulesData.success ? rulesData.data : [];
 
-      // Load products info
-      const productsResponse = await fetch('/api/products?onlyActive=false&excludeCatering=true');
-      if (!productsResponse.ok) {
-        throw new Error('Failed to load products');
-      }
-      const productsData = await productsResponse.json();
-      const productsArray = Array.isArray(productsData) ? productsData : productsData.data || [];
-
-      // Create products map for quick lookup
+      // Each rule carries its own product, so a name never depends on a second request
       const productsMap = new Map<string, ProductInfo>();
-      productsArray.forEach((product: any) => {
-        productsMap.set(product.id, {
-          id: product.id,
-          name: product.name,
-          category: product.category,
-        });
+      rulesArray.forEach(rule => {
+        if (rule.product) {
+          productsMap.set(rule.productId, { id: rule.productId, name: rule.product.name });
+        }
       });
 
       setRules(rulesArray);
       setProducts(productsMap);
     } catch (error) {
-      console.error('Error loading rules and products:', error);
+      console.error('Error loading rules:', error);
       toast.error('Failed to load availability rules');
     } finally {
       setIsLoadingRules(false);
@@ -154,7 +154,7 @@ export function AvailabilityOverview() {
       }
 
       toast.success('Rule deleted successfully');
-      loadRulesAndProducts();
+      loadRules();
       loadStats();
     } catch (error) {
       console.error('Error deleting rule:', error);
@@ -200,7 +200,7 @@ export function AvailabilityOverview() {
       }
 
       toast.success(`Rule ${rule.enabled ? 'disabled' : 'enabled'} successfully`);
-      await loadRulesAndProducts();
+      await loadRules();
     } catch (error) {
       console.error('Error updating rule:', error);
       toast.error(error instanceof Error ? error.message : 'Failed to update rule');
@@ -211,7 +211,7 @@ export function AvailabilityOverview() {
     setShowRuleForm(false);
     setEditingRule(null);
     setSelectedProductId('');
-    loadRulesAndProducts();
+    loadRules();
     loadStats();
   };
 
@@ -221,49 +221,38 @@ export function AvailabilityOverview() {
     setSelectedProductId('');
   };
 
-  // Filter and aggregate rules by name
-  const { filteredRules, aggregatedRules } = useMemo(() => {
-    // First, filter individual rules
-    const filtered = rules.filter(rule => {
-      const matchesSearch =
-        !searchTerm ||
-        rule.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        products.get(rule.productId)?.name.toLowerCase().includes(searchTerm.toLowerCase());
+  // Filter rules, then sort by priority (descending), product name and rule name
+  const visibleRules = useMemo(() => {
+    const productName = (rule: AvailabilityRule) => getRuleProductName(products, rule.productId);
 
-      const matchesType = filterType === 'all' || rule.ruleType === filterType;
-      const matchesState = filterState === 'all' || rule.state === filterState;
-      const matchesStatus =
-        filterStatus === 'all' ||
-        (filterStatus === 'enabled' && rule.enabled) ||
-        (filterStatus === 'disabled' && !rule.enabled);
+    return rules
+      .filter(rule => {
+        const matchesSearch =
+          !searchTerm ||
+          rule.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          products.get(rule.productId)?.name.toLowerCase().includes(searchTerm.toLowerCase());
 
-      return matchesSearch && matchesType && matchesState && matchesStatus;
-    });
+        const matchesType = filterType === 'all' || rule.ruleType === filterType;
+        const matchesState = filterState === 'all' || rule.state === filterState;
+        const matchesStatus =
+          filterStatus === 'all' ||
+          (filterStatus === 'enabled' && rule.enabled) ||
+          (filterStatus === 'disabled' && !rule.enabled);
 
-    // Then, aggregate by rule name
-    const aggregated = new Map<string, AvailabilityRule[]>();
-    filtered.forEach(rule => {
-      const existing = aggregated.get(rule.name) || [];
-      aggregated.set(rule.name, [...existing, rule]);
-    });
-
-    // Sort by priority (descending) then by name
-    const sortedEntries = Array.from(aggregated.entries()).sort((a, b) => {
-      const priorityDiff = (b[1][0].priority || 0) - (a[1][0].priority || 0);
-      if (priorityDiff !== 0) return priorityDiff;
-      return a[0].localeCompare(b[0]);
-    });
-
-    return {
-      filteredRules: filtered,
-      aggregatedRules: new Map(sortedEntries),
-    };
+        return matchesSearch && matchesType && matchesState && matchesStatus;
+      })
+      .sort(
+        (a, b) =>
+          (b.priority || 0) - (a.priority || 0) ||
+          productName(a).localeCompare(productName(b)) ||
+          a.name.localeCompare(b.name)
+      );
   }, [rules, searchTerm, filterType, filterState, filterStatus, products]);
 
   // If showing the form, render it exclusively
   if (showRuleForm) {
     return (
-      <div className="space-y-4 mt-8">
+      <div ref={formRef} className="space-y-4 mt-8 scroll-mt-20">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-2xl font-bold text-gray-900">
@@ -277,6 +266,9 @@ export function AvailabilityOverview() {
         </div>
         <AvailabilityForm
           productId={selectedProductId || undefined}
+          productName={
+            editingRule ? getRuleProductName(products, editingRule.productId) : undefined
+          }
           rule={editingRule || undefined}
           showProductSelector={!selectedProductId}
           onSuccess={handleFormSuccess}
@@ -450,7 +442,7 @@ export function AvailabilityOverview() {
           />
 
           {/* Rules Grid */}
-          {aggregatedRules.size === 0 ? (
+          {visibleRules.length === 0 ? (
             <div className="bg-white rounded-lg border border-gray-200 p-12 text-center">
               <Calendar className="h-16 w-16 mx-auto mb-4 text-gray-300" />
               <h3 className="text-lg font-semibold text-gray-900 mb-2">
@@ -475,11 +467,12 @@ export function AvailabilityOverview() {
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4">
-              {Array.from(aggregatedRules.entries()).map(([ruleName, ruleGroup]) => (
+              {visibleRules.map(rule => (
                 <RuleCard
-                  key={ruleName}
-                  ruleName={ruleName}
-                  rules={ruleGroup}
+                  key={rule.id}
+                  ruleName={rule.name}
+                  rules={[rule]}
+                  allRules={rules}
                   products={products}
                   onEdit={handleEditRule}
                   onDelete={handleDeleteRule}

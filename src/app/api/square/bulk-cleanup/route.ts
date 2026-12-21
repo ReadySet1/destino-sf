@@ -3,6 +3,7 @@ import { prisma, withRetry } from '@/lib/db-unified';
 import { squareClient } from '@/lib/square/client';
 import { logger } from '@/utils/logger';
 import { Prisma } from '@prisma/client';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 // Define interfaces for Square objects
 interface SquareCatalogObject {
@@ -45,6 +46,9 @@ interface CleanupResult {
 }
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     // Get parameters from query string
     const mode = (request.nextUrl.searchParams.get('mode') || 'report') as CleanupMode;

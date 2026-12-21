@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/utils/logger';
 import { syncSquareProducts } from '@/lib/square/sync';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 export async function GET(request: NextRequest) {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     // Get the cleanup mode from query params
     const mode = request.nextUrl.searchParams.get('mode') || 'full';

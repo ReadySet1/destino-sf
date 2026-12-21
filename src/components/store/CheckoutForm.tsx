@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useForm, Controller, FieldErrors, UseFormReturn } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -41,7 +41,6 @@ import {
   getShippingRates,
   createManualPaymentOrder,
 } from '@/app/actions';
-import { updateOrderWithManualPayment } from '@/app/actions/createManualOrder';
 import type { ShippingRate } from '@/app/actions';
 import { checkForDuplicateOrders } from '@/app/actions/duplicate-prevention';
 import PendingOrderAlert from './PendingOrderAlert';
@@ -269,6 +268,8 @@ export function CheckoutForm({ initialUserData }: CheckoutFormProps) {
   // Idempotency key for duplicate order prevention (race condition fix)
   // Generate once on mount and persist through checkout to prevent duplicate orders
   const [idempotencyKey] = useState(() => crypto.randomUUID());
+  // Placing a cash order empties the cart; that must not trigger the empty-cart redirect
+  const orderPlacedRef = useRef(false);
   // Client Supabase for session checking
   const supabase = createClient();
 
@@ -482,7 +483,7 @@ export function CheckoutForm({ initialUserData }: CheckoutFormProps) {
   // --- Effect to Check Cart and Mount Status ---
   // Keep these effects
   useEffect(() => {
-    if (isMounted && items.length === 0) {
+    if (isMounted && items.length === 0 && !orderPlacedRef.current) {
       toast.warning('Your cart is empty. Redirecting...');
       void router.push('/cart');
     }
@@ -1007,6 +1008,7 @@ export function CheckoutForm({ initialUserData }: CheckoutFormProps) {
       if (result.success) {
         if (formData.paymentMethod === PaymentMethod.CASH && result.orderId) {
           toast.success('Manual order created successfully!');
+          orderPlacedRef.current = true;
           clearCart();
           localStorage.removeItem('regularCheckoutData');
           router.push(`/orders/${result.orderId}`);
@@ -1217,8 +1219,7 @@ export function CheckoutForm({ initialUserData }: CheckoutFormProps) {
       } else {
         // Handle manual payment methods (Cash only)
 
-        // First, create order in database
-        const actionPayload = {
+        const manualPaymentPayload = {
           items: items.map(item => ({
             id: item.id,
             name: item.name,
@@ -1228,10 +1229,11 @@ export function CheckoutForm({ initialUserData }: CheckoutFormProps) {
           })),
           customerInfo: customerInfo,
           fulfillment: fulfillmentData,
+          paymentMethod: formData.paymentMethod,
           idempotencyKey, // Prevent duplicate orders from race conditions
         };
 
-        const result = await createOrderAndGenerateCheckoutUrl(actionPayload as any);
+        const result = await createManualPaymentOrder(manualPaymentPayload);
 
         if (!result.success || !result.orderId) {
           const errorMessage = result.error || 'Failed to create order.';
@@ -1241,21 +1243,8 @@ export function CheckoutForm({ initialUserData }: CheckoutFormProps) {
           return;
         }
 
-        // Then update it with manual payment method using server action
-        const updateResult = await updateOrderWithManualPayment(
-          result.orderId,
-          formData.paymentMethod
-        );
-
-        if (!updateResult.success) {
-          const errorMessage = updateResult.error || 'Failed to process manual checkout.';
-          setError(errorMessage);
-          toast.error(errorMessage);
-          setIsSubmitting(false);
-          return;
-        }
-
         // Clear cart and data before redirecting
+        orderPlacedRef.current = true;
         clearCart();
         clearCheckoutDataFromLocalStorage();
 

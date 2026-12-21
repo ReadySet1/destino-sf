@@ -1,6 +1,7 @@
 'use server';
 
 import { prisma } from '@/lib/db';
+import { verifyAdminAccess } from '@/lib/auth/admin-guard';
 import { OrderStatus, PaymentStatus } from '@prisma/client';
 import { logger } from '@/utils/logger';
 import { revalidatePath } from 'next/cache';
@@ -41,6 +42,11 @@ interface ManualOrderInput {
 }
 
 export async function createManualOrder(data: ManualOrderInput) {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    return { error: auth.error };
+  }
+
   try {
     // Validate input
     if (!data.customerName || !data.email || !data.phone) {
@@ -163,6 +169,11 @@ export async function updateOrderStatus(
   status: OrderStatus,
   paymentStatus?: PaymentStatus
 ) {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    return { error: auth.error };
+  }
+
   try {
     const updateData: {
       status: OrderStatus;

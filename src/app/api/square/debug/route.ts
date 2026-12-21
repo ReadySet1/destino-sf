@@ -9,6 +9,7 @@ import { createClient } from '@/utils/supabase/server';
 import { squareClient } from '@/lib/square/client';
 import { prisma, withRetry } from '@/lib/db-unified';
 import { logger } from '@/utils/logger';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 interface DebugInfo {
   itemId?: string;
@@ -41,6 +42,9 @@ interface DebugInfo {
 }
 
 export async function GET(request: NextRequest) {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     // Check authentication using Supabase
     const supabase = await createClient();

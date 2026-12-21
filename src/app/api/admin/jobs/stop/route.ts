@@ -3,12 +3,16 @@
 import { NextResponse } from 'next/server';
 import { AvailabilityProcessor } from '@/lib/jobs/availability-processor';
 import { logger } from '@/utils/logger';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 /**
  * Emergency stop for running availability processing job
  * Should only be used in emergency situations
  */
 export async function POST() {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     const status = AvailabilityProcessor.getStatus();
 
@@ -59,6 +63,9 @@ export async function POST() {
  * Check if stop is available
  */
 export async function GET() {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   const status = AvailabilityProcessor.getStatus();
 
   return NextResponse.json({
