@@ -23,6 +23,7 @@ import {
   resolveStorefrontStatus,
   type StorefrontStatus,
 } from '@/lib/availability/storefront-status';
+import { coversOtherRules, manualRuleWins } from '@/lib/availability/manual-status';
 import { ProductsTable } from '@/components/admin/products/ProductsTable';
 
 // Force dynamic rendering to avoid build-time database queries
@@ -245,6 +246,10 @@ export default async function ProductsPage({ searchParams }: ProductPageProps) {
       ? resolveStorefrontStatus(product, rules, new Date(storefrontStatus.until.getTime() + 1))
           .state
       : undefined;
+    // The manual status is in effect (a rule decides, no lock or PRIVATE first) and has
+    // other rules under it
+    const storefrontCoversRules =
+      storefrontStatus.reason === 'rule' && coversOtherRules(rules) && manualRuleWins(rules, now);
 
     return {
       id: product.id,
@@ -281,6 +286,7 @@ export default async function ProductsPage({ searchParams }: ProductPageProps) {
 
       storefrontStatus,
       storefrontNextState,
+      storefrontCoversRules,
     };
   });
 

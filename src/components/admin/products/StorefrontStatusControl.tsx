@@ -90,6 +90,8 @@ interface StorefrontStatusControlProps {
   status: StorefrontStatus;
   /** What the store shows right after status.until, computed by the page. */
   nextState?: AvailabilityState;
+  /** The manual status is in effect over the product's other rules, computed by the page. */
+  coversRules?: boolean;
 }
 
 export function StorefrontStatusControl({
@@ -97,6 +99,7 @@ export function StorefrontStatusControl({
   productName,
   status,
   nextState,
+  coversRules = false,
 }: StorefrontStatusControlProps) {
   const router = useRouter();
   const [override, setOverride] = useState<ManualStatus | null>(null);
@@ -106,7 +109,10 @@ export function StorefrontStatusControl({
   useEffect(() => setOverride(null), [status]);
 
   const selected = override ?? STATUS_BY_STATE.get(status.state) ?? null;
-  const reasonLine = describeStorefrontStatus(status, new Date(), nextState);
+  // A manual status has no reason line of its own, so this one never hides another.
+  const line = coversRules
+    ? 'Set by you, scheduled dates are off'
+    : describeStorefrontStatus(status, new Date(), nextState);
   const disabled = status.locked || pending;
 
   const choose = async (next: ManualStatus) => {
@@ -127,6 +133,27 @@ export function StorefrontStatusControl({
       router.refresh();
     } catch (error) {
       setOverride(null);
+      toast.error(error instanceof Error ? error.message : 'Could not change the status');
+    } finally {
+      setPending(false);
+    }
+  };
+
+  // Removes the manual status, so the product's other rules decide again.
+  const restoreScheduledDates = async () => {
+    if (disabled) return;
+    setPending(true);
+    try {
+      const response = await fetch(`/api/admin/products/${productId}/storefront-status`, {
+        method: 'DELETE',
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new Error(data?.error || 'Could not change the status');
+      }
+      toast.success(`${productName}: scheduled dates`);
+      router.refresh();
+    } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not change the status');
     } finally {
       setPending(false);
@@ -160,13 +187,33 @@ export function StorefrontStatusControl({
           </button>
         ))}
       </div>
-      {reasonLine && <p className="text-xs text-gray-500">{reasonLine}</p>}
-      <Link
-        href={`/admin/products/availability?productId=${productId}`}
-        className="block text-xs text-indigo-600 hover:text-indigo-900"
-      >
-        Advanced rules
-      </Link>
+      {line && <p className="text-xs text-gray-500 whitespace-normal">{line}</p>}
+      <div className="flex flex-wrap items-center gap-x-2 text-xs">
+        {coversRules && (
+          <>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={restoreScheduledDates}
+              className={cn(
+                'text-indigo-600 hover:text-indigo-900',
+                disabled && 'cursor-not-allowed opacity-60'
+              )}
+            >
+              Use scheduled dates
+            </button>
+            <span aria-hidden="true" className="text-gray-300">
+              ·
+            </span>
+          </>
+        )}
+        <Link
+          href={`/admin/products/availability?productId=${productId}`}
+          className="text-indigo-600 hover:text-indigo-900"
+        >
+          Advanced rules
+        </Link>
+      </div>
     </div>
   );
 }

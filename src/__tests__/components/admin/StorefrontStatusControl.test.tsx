@@ -245,3 +245,62 @@ describe('StorefrontStatusControl', () => {
     );
   });
 });
+
+// The manual status is covering the product's other rules.
+describe('StorefrontStatusControl over other rules', () => {
+  const LINE = 'Set by you, scheduled dates are off';
+  const BUTTON = { name: 'Use scheduled dates' };
+  const manualStatus = () => status({ reason: 'rule' });
+  const renderCovering = (s: StorefrontStatus = manualStatus()) =>
+    render(
+      <StorefrontStatusControl productId="p1" productName="Gingerbread" status={s} coversRules />
+    );
+
+  it('says so and offers the scheduled dates', () => {
+    renderCovering();
+    expect(screen.getByText(LINE)).toBeInTheDocument();
+    expect(screen.getByRole('button', BUTTON)).toBeEnabled();
+  });
+
+  it('shows neither without other rules', () => {
+    renderControl(manualStatus());
+    expect(screen.queryByText(LINE)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', BUTTON)).not.toBeInTheDocument();
+  });
+
+  it('removes the manual status, then toasts and refreshes', async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ success: true, removed: 1 }) });
+    renderCovering();
+    fireEvent.click(screen.getByRole('button', BUTTON));
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/admin/products/p1/storefront-status', {
+      method: 'DELETE',
+    });
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
+    expect(toast.success).toHaveBeenCalled();
+  });
+
+  it('disables the options and the button while the request is pending', () => {
+    fetchMock.mockReturnValue(new Promise(() => {}));
+    renderCovering();
+    fireEvent.click(screen.getByRole('button', BUTTON));
+
+    expect(screen.getByRole('button', BUTTON)).toBeDisabled();
+    screen.getAllByRole('radio').forEach(radio => expect(radio).toBeDisabled());
+  });
+
+  it('shows an error and does not refresh on a failed request', async () => {
+    fetchMock.mockResolvedValue({ ok: false, json: async () => ({ error: 'Boom' }) });
+    renderCovering();
+    fireEvent.click(screen.getByRole('button', BUTTON));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Boom'));
+    expect(mockRefresh).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', BUTTON)).toBeEnabled();
+  });
+
+  it('disables the button when locked', () => {
+    renderCovering(status({ state: HIDDEN, reason: 'archived', locked: true }));
+    expect(screen.getByRole('button', BUTTON)).toBeDisabled();
+  });
+});

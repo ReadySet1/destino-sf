@@ -39,6 +39,8 @@ interface Product {
   storefrontStatus: StorefrontStatus;
   /** What the store shows right after storefrontStatus.until, when there is one. */
   storefrontNextState?: AvailabilityState;
+  /** True when the manual status is the rule in effect and the product has other rules. */
+  storefrontCoversRules?: boolean;
 }
 
 interface ProductsTableProps {
@@ -167,6 +169,7 @@ export function ProductsTable({ products, categories }: ProductsTableProps) {
                           productName={product.name}
                           status={product.storefrontStatus}
                           nextState={product.storefrontNextState}
+                          coversRules={product.storefrontCoversRules}
                         />
                       )}
                     </td>
