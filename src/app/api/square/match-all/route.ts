@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma, withRetry } from '@/lib/db-unified';
 import { squareClient } from '@/lib/square/client';
 import { logger } from '@/utils/logger';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 // Define interfaces for Square objects
 interface SquareCatalogObject {
@@ -49,6 +50,9 @@ interface ProductDetail {
 }
 
 export async function GET(request: NextRequest) {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     // Get parameters from query string
     const threshold = Number(request.nextUrl.searchParams.get('threshold') || '0.6');

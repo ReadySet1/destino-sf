@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { squareClient } from '@/lib/square/client';
 import { logger } from '@/utils/logger';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 // Define Square catalog types
 interface SquareCatalogImageData {
@@ -112,6 +113,9 @@ function generateAlternativeUrls(originalUrl: string): string[] {
  * This is helpful for diagnostics and troubleshooting
  */
 export async function GET(request: NextRequest) {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     const searchParams = request.nextUrl.searchParams;
     const imageId = searchParams.get('imageId');

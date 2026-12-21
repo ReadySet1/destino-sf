@@ -271,8 +271,9 @@ function parseDatabaseUrl(databaseUrl: string): DatabaseConnectionInfo {
       host: url.hostname,
       port: url.port || '5432',
       database: url.pathname.slice(1), // Remove leading slash
-      username: url.username,
-      password: url.password,
+      // URL keeps credentials percent-encoded; pg_dump needs the literal values
+      username: decodeURIComponent(url.username),
+      password: decodeURIComponent(url.password),
       sslMode: url.searchParams.get('sslmode') || 'require',
     };
   } catch (error) {

@@ -4,12 +4,16 @@ import { NextResponse } from 'next/server';
 import { syncProductsProduction } from '@/lib/square/production-sync';
 import { logger } from '@/utils/logger';
 import { prisma, withRetry } from '@/lib/db-unified';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 // Explicit Vercel runtime configuration
 export const runtime = 'nodejs';
 export const maxDuration = 300; // 5 minutes
 
 export async function POST(request: Request) {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     logger.info('🚀 Square sync API triggered via POST');
     logger.info('📊 Pre-sync statistics:');
@@ -179,6 +183,9 @@ export async function POST(request: Request) {
 
 // Add GET method for triggering sync via admin panel
 export async function GET() {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     logger.info('🚀 Square sync API triggered via GET (admin trigger)');
 

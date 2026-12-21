@@ -2,6 +2,7 @@
 
 import { notFound, redirect } from 'next/navigation';
 import { prisma } from '@/lib/db';
+import { verifyAdminAccess } from '@/lib/auth/admin-guard';
 import { env } from '@/env'; // Import the validated environment configuration
 import Link from 'next/link';
 import { Category } from '@/types/product';
@@ -122,6 +123,11 @@ export default async function EditProductPage({ params, searchParams }: PageProp
 
   async function updateProduct(formData: FormData) {
     'use server';
+
+    const auth = await verifyAdminAccess();
+    if (!auth.authorized) {
+      throw new Error(auth.error);
+    }
 
     const name = formData.get('name') as string;
     const description = formData.get('description') as string;

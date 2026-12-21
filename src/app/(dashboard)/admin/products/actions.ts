@@ -1,6 +1,7 @@
 'use server';
 
 import { prisma } from '@/lib/db';
+import { verifyAdminAccess } from '@/lib/auth/admin-guard';
 import { logger } from '@/utils/logger';
 import { revalidatePath } from 'next/cache';
 import { slugify } from '@/lib/slug';
@@ -9,6 +10,11 @@ import { syncSquareProducts } from '@/lib/square/sync';
 import { enqueueSquareWrite, isWritebackEnabled } from '@/lib/square/write-queue';
 
 export async function createProductAction(formData: FormData) {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    return { success: false, error: auth.error };
+  }
+
   const name = formData.get('name') as string;
   const description = formData.get('description') as string;
   const price = parseFloat(formData.get('price') as string);
@@ -111,6 +117,11 @@ export async function createProductAction(formData: FormData) {
  * Updates a product's category
  */
 export async function updateProductCategory(formData: FormData) {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    return { success: false, message: auth.error };
+  }
+
   const productId = formData.get('productId') as string;
   const categoryId = formData.get('categoryId') as string;
 
@@ -143,6 +154,12 @@ export async function updateProductCategory(formData: FormData) {
  * Useful for debugging and fixing issues
  */
 export async function manualSyncFromSquare() {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    const message = auth.error ?? 'Admin access required';
+    return { success: false, message, syncedProducts: 0, errors: [message] };
+  }
+
   try {
     logger.info('Manual sync from Square initiated');
 

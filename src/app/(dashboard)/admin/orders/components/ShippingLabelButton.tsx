@@ -8,7 +8,7 @@ import {
   refreshAndRetryLabel,
   forceRetryLabelPurchase,
   releaseLabelLock,
-} from '@/app/actions/labels';
+} from '../actions';
 import { toast } from 'sonner';
 import {
   RefreshCcw,

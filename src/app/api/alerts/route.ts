@@ -4,6 +4,7 @@ import { AlertService } from '@/lib/alerts';
 import { AlertType, AlertPriority, AlertStatus } from '@prisma/client';
 import { z } from 'zod';
 import { getRecipientEmail } from '@/lib/email-routing';
+import { requireAdminAccess } from '@/lib/auth/admin-guard';
 
 // Response types
 interface AlertHistoryResponse {
@@ -65,7 +66,10 @@ const ManualAlertSchema = z.object({
  */
 export async function GET(
   request: NextRequest
-): Promise<NextResponse<AlertHistoryResponse | { error: string }>> {
+): Promise<NextResponse<AlertHistoryResponse | { error?: string }>> {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     const { searchParams } = new URL(request.url);
 
@@ -168,7 +172,12 @@ export async function GET(
  */
 export async function POST(
   request: NextRequest
-): Promise<NextResponse<{ success: boolean; alertId?: string; error?: string }>> {
+): Promise<
+  NextResponse<{ success: boolean; alertId?: string; error?: string } | { error?: string }>
+> {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     const body = await request.json();
     const validatedData = ManualAlertSchema.parse(body);
@@ -270,7 +279,12 @@ export async function POST(
  */
 export async function DELETE(
   request: NextRequest
-): Promise<NextResponse<{ success: boolean; deleted: number; error?: string }>> {
+): Promise<
+  NextResponse<{ success: boolean; deleted: number; error?: string } | { error?: string }>
+> {
+  const admin = await requireAdminAccess();
+  if (admin.response) return admin.response;
+
   try {
     const { searchParams } = new URL(request.url);
     const daysOld = parseInt(searchParams.get('daysOld') || '30');

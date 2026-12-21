@@ -2,6 +2,7 @@
 
 import { createClient } from '@/utils/supabase/server';
 import { prisma } from '@/lib/db';
+import { verifyAdminAccess } from '@/lib/auth/admin-guard';
 import { revalidatePath } from 'next/cache';
 import { OrderStatus, Prisma, PaymentMethod } from '@prisma/client';
 import { z } from 'zod';
@@ -42,7 +43,6 @@ interface SquareOrderTax {
 interface SquareOrderFulfillment {
   type: string;
   pickup_details?: Record<string, unknown>;
-  delivery_details?: Record<string, unknown>;
   shipment_details?: Record<string, unknown>;
 }
 
@@ -362,6 +362,11 @@ export async function updateOrderPayment(
   paymentStatus: 'PAID' | 'FAILED' = 'PAID',
   notes?: string
 ) {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    throw new Error(auth.error);
+  }
+
   try {
     // Get the current order status before updating
     const currentOrder = await prisma.order.findUnique({
@@ -984,6 +989,8 @@ export async function createOrderAndGenerateCheckoutUrl(formData: {
     }
 
     // --- Prepare Square Fulfillment ---
+    // Local delivery is sent without one: Square limits DELIVERY to a closed beta, so the payment
+    // link is created but cannot be paid. The address and time are stored on our order instead.
     let squareFulfillment: SquareOrderFulfillment | null = null;
     const squareRecipient = {
       // Define recipient once
@@ -999,32 +1006,6 @@ export async function createOrderAndGenerateCheckoutUrl(formData: {
           recipient: squareRecipient,
           pickup_at: pickupTimeISO, // Use ISO string
           schedule_type: 'SCHEDULED',
-        },
-      };
-    } else if (fulfillment.method === 'local_delivery' && fulfillment.deliveryAddress) {
-      const address = fulfillment.deliveryAddress;
-      squareFulfillment = {
-        type: 'DELIVERY',
-        delivery_details: {
-          recipient: {
-            ...squareRecipient,
-            address: {
-              address_line_1: address.street,
-              address_line_2: address.street2,
-              locality: address.city,
-              administrative_district_level_1: address.state,
-              postal_code: address.postalCode,
-              country: mapCountryCode(address.country) || 'US', // Use helper
-            },
-          },
-          schedule_type: 'SCHEDULED',
-          placed_at: new Date().toISOString(), // When the order is placed with us
-          // Combine date and time, ensuring valid RFC 3339 format
-          deliver_at: fulfillment.deliveryTime.includes('T')
-            ? formatISO(parseISO(fulfillment.deliveryTime))
-            : formatISO(parseISO(`${fulfillment.deliveryDate}T${fulfillment.deliveryTime}`)),
-          delivery_instructions: fulfillment.deliveryInstructions,
-          carrier_code: 'CUSTOM', // Indicate local delivery
         },
       };
     } else if (fulfillment.method === 'nationwide_shipping' && fulfillment.shippingAddress) {
@@ -1128,8 +1109,7 @@ export async function createOrderAndGenerateCheckoutUrl(formData: {
         line_items: squareLineItems,
         taxes: squareTaxes,
         service_charges: squareServiceCharges,
-        // Only include fulfillments array if squareFulfillment is not null
-        fulfillments: squareFulfillment ? [squareFulfillment] : [],
+        ...(squareFulfillment && { fulfillments: [squareFulfillment] }),
         metadata: supabaseUserId ? { supabaseUserId: supabaseUserId } : undefined,
       },
       checkout_options: squareCheckoutOptions,
@@ -2153,6 +2133,11 @@ export async function getArchivedOrders(params: {
   totalPages: number;
   error?: string;
 }> {
+  const auth = await verifyAdminAccess();
+  if (!auth.authorized) {
+    return { success: false, orders: [], totalCount: 0, totalPages: 0, error: auth.error };
+  }
+
   try {
     const { page = 1, search = '', type = 'all', reason, archivedBy, startDate, endDate } = params;
 
