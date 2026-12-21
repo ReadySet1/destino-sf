@@ -9,6 +9,8 @@ import CategorySelect from '@/app/(dashboard)/admin/products/components/Category
 import { StorefrontStatusControl } from './StorefrontStatusControl';
 import { BulkRuleActions } from './BulkRuleActions';
 import type { StorefrontStatus } from '@/lib/availability/storefront-status';
+import { isCateringCategory } from '@/lib/availability/manual-status';
+import type { AvailabilityState } from '@/types/availability';
 import { cn } from '@/lib/utils';
 
 interface Category {
@@ -35,6 +37,8 @@ interface Product {
     squareVariantId: string | null;
   }>;
   storefrontStatus: StorefrontStatus;
+  /** What the store shows right after storefrontStatus.until, when there is one. */
+  storefrontNextState?: AvailabilityState;
 }
 
 interface ProductsTableProps {
@@ -155,11 +159,16 @@ export function ProductsTable({ products, categories }: ProductsTableProps) {
                       {product.name}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
-                      <StorefrontStatusControl
-                        productId={product.id}
-                        productName={product.name}
-                        status={product.storefrontStatus}
-                      />
+                      {isCateringCategory(product.category.name) ? (
+                        <p className="text-xs text-gray-500">Catering item, change it in Square</p>
+                      ) : (
+                        <StorefrontStatusControl
+                          productId={product.id}
+                          productName={product.name}
+                          status={product.storefrontStatus}
+                          nextState={product.storefrontNextState}
+                        />
+                      )}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <CategorySelect

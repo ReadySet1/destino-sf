@@ -236,6 +236,15 @@ export default async function ProductsPage({ searchParams }: ProductPageProps) {
 
   // Transform the products to match our expected type
   const products = productsFromDb.map((product: any) => {
+    const rules = availabilityRules.get(product.id) ?? [];
+    // Same resolver the store uses, for every product, with or without rules
+    const storefrontStatus = resolveStorefrontStatus(product, rules, now);
+    // What the store shows once the current status ends (1 ms after until)
+    const storefrontNextState = storefrontStatus.until
+      ? resolveStorefrontStatus(product, rules, new Date(storefrontStatus.until.getTime() + 1))
+          .state
+      : undefined;
+
     return {
       id: product.id,
       name: product.name,
@@ -269,12 +278,8 @@ export default async function ProductsPage({ searchParams }: ProductPageProps) {
       availabilityStart: product.availabilityStart,
       availabilityEnd: product.availabilityEnd,
 
-      // Same resolver the store uses, for every product, with or without rules
-      storefrontStatus: resolveStorefrontStatus(
-        product,
-        availabilityRules.get(product.id) ?? [],
-        now
-      ),
+      storefrontStatus,
+      storefrontNextState,
     };
   });
 

@@ -9,7 +9,10 @@ import {
   StorefrontStatusControl,
   describeStorefrontStatus,
 } from '@/components/admin/products/StorefrontStatusControl';
-import type { StorefrontStatus } from '@/lib/availability/storefront-status';
+import {
+  resolveStorefrontStatus,
+  type StorefrontStatus,
+} from '@/lib/availability/storefront-status';
 import { AvailabilityState } from '@/types/availability';
 
 const mockRefresh = jest.fn();
@@ -78,7 +81,89 @@ describe('describeStorefrontStatus', () => {
   });
 });
 
+// What happens after `until`: the page resolves the state at until + 1 ms and passes it.
+describe('describeStorefrontStatus with the next state', () => {
+  const DEC_30 = new Date('2026-12-31T06:00:00Z'); // Dec 30, 10 pm in Los Angeles
+  const JAN_5 = new Date('2027-01-06T06:00:00Z');
+
+  it.each<[string, Partial<StorefrontStatus>, AvailabilityState, string | null]>([
+    [
+      'show only, then on sale',
+      { state: VIEW_ONLY, reason: 'rule', until: DEC_30 },
+      AVAILABLE,
+      'Show only until Dec 30, then On sale',
+    ],
+    [
+      'next year keeps the year',
+      { state: VIEW_ONLY, reason: 'rule', until: JAN_5 },
+      HIDDEN,
+      'Show only until Jan 5, 2027, then Hidden',
+    ],
+    [
+      'rule state, then on sale',
+      { state: PRE_ORDER, reason: 'rule', until: DEC_30 },
+      AVAILABLE,
+      'Pre-order (set by a rule) until Dec 30, then On sale',
+    ],
+    [
+      'hidden, then a rule state',
+      { state: HIDDEN, reason: 'rule', until: DEC_30 },
+      PRE_ORDER,
+      'Hidden until Dec 30, then Pre-order',
+    ],
+    // Nothing visible changes on that date, so the date is not mentioned.
+    [
+      'same state after the date',
+      { state: VIEW_ONLY, reason: 'rule', until: DEC_30 },
+      VIEW_ONLY,
+      null,
+    ],
+    [
+      'same rule state after the date',
+      { state: PRE_ORDER, reason: 'rule', until: DEC_30 },
+      PRE_ORDER,
+      'Pre-order (set by a rule)',
+    ],
+  ])('%s', (_label, overrides, next, expected) => {
+    expect(describeStorefrontStatus(status(overrides), NOW, next)).toBe(expected);
+  });
+
+  it('ignores the next state when there is no until', () => {
+    expect(describeStorefrontStatus(status(), NOW, HIDDEN)).toBeNull();
+  });
+});
+
 describe('StorefrontStatusControl', () => {
+  it('says Archived for an archived product, not Hidden in Square', () => {
+    // Archiving also sets active to false; the resolver reports the archive first.
+    renderControl(
+      resolveStorefrontStatus(
+        { active: false, isArchived: true, visibility: 'PUBLIC', itemState: 'ACTIVE' },
+        [],
+        NOW
+      )
+    );
+    expect(screen.getByText('Archived')).toBeInTheDocument();
+    expect(screen.queryByText('Hidden in Square, change it there')).not.toBeInTheDocument();
+    screen.getAllByRole('radio').forEach(radio => expect(radio).toBeDisabled());
+  });
+
+  it('shows what happens after the date', () => {
+    render(
+      <StorefrontStatusControl
+        productId="p1"
+        productName="Gingerbread"
+        status={status({
+          state: VIEW_ONLY,
+          reason: 'rule',
+          until: new Date('2026-12-31T06:00:00Z'),
+        })}
+        nextState={AVAILABLE}
+      />
+    );
+    expect(screen.getByText(/^Show only until Dec 30(, 2026)?, then On sale$/)).toBeInTheDocument();
+  });
+
   it.each([
     [AVAILABLE, 'On sale'],
     [VIEW_ONLY, 'Show only'],

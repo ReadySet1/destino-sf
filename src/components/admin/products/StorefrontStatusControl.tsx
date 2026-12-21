@@ -37,6 +37,11 @@ function zonedYear(date: Date): string {
   return new Intl.DateTimeFormat('en-US', { timeZone: TIME_ZONE, year: 'numeric' }).format(date);
 }
 
+function stateLabel(state: AvailabilityState): string | undefined {
+  const option = STATUS_BY_STATE.get(state);
+  return option ? OPTION_LABELS[option] : OTHER_STATE_LABELS[state];
+}
+
 function formatDate(date: Date, withYear: boolean): string {
   return new Intl.DateTimeFormat('en-US', {
     timeZone: TIME_ZONE,
@@ -46,10 +51,14 @@ function formatDate(date: Date, withYear: boolean): string {
   }).format(date);
 }
 
-/** The one plain-language line shown under the options, or null when the option says it all. */
+/**
+ * The one plain-language line shown under the options, or null when the option says it all.
+ * `nextState` is what the store shows right after `status.until`.
+ */
 export function describeStorefrontStatus(
   status: StorefrontStatus,
-  now: Date = new Date()
+  now: Date = new Date(),
+  nextState?: AvailabilityState
 ): string | null {
   if (status.reason === 'inactive_in_square') return 'Hidden in Square, change it there';
   if (status.reason === 'archived') return 'Archived';
@@ -58,8 +67,19 @@ export function describeStorefrontStatus(
     return `Hidden since ${formatDate(since, zonedYear(since) !== zonedYear(now))}, season ended`;
   }
 
-  const until = status.until ? formatDate(new Date(status.until), true) : null;
   const other = OTHER_STATE_LABELS[status.state];
+  if (status.until && nextState) {
+    // Nothing visible changes on that date, so it is not mentioned.
+    if (nextState === status.state) return other ? `${other} (set by a rule)` : null;
+    const current = other ? `${other} (set by a rule)` : stateLabel(status.state);
+    const next = stateLabel(nextState);
+    if (current && next) {
+      const end = new Date(status.until);
+      return `${current} until ${formatDate(end, zonedYear(end) !== zonedYear(now))}, then ${next}`;
+    }
+  }
+
+  const until = status.until ? formatDate(new Date(status.until), true) : null;
   if (other) return `${other} (set by a rule)${until ? `, until ${until}` : ''}`;
   return until ? `Until ${until}` : null;
 }
@@ -68,12 +88,15 @@ interface StorefrontStatusControlProps {
   productId: string;
   productName: string;
   status: StorefrontStatus;
+  /** What the store shows right after status.until, computed by the page. */
+  nextState?: AvailabilityState;
 }
 
 export function StorefrontStatusControl({
   productId,
   productName,
   status,
+  nextState,
 }: StorefrontStatusControlProps) {
   const router = useRouter();
   const [override, setOverride] = useState<ManualStatus | null>(null);
@@ -83,7 +106,7 @@ export function StorefrontStatusControl({
   useEffect(() => setOverride(null), [status]);
 
   const selected = override ?? STATUS_BY_STATE.get(status.state) ?? null;
-  const reasonLine = describeStorefrontStatus(status);
+  const reasonLine = describeStorefrontStatus(status, new Date(), nextState);
   const disabled = status.locked || pending;
 
   const choose = async (next: ManualStatus) => {
