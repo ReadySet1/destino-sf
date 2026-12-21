@@ -194,25 +194,6 @@ export function CompactAvailabilityBadge({
 }
 
 /**
- * Detailed version for product pages
- */
-export function DetailedAvailabilityBadge({
-  state,
-  className,
-  ...props
-}: Omit<AvailabilityBadgeProps, 'showMessage' | 'size'> & { className?: string }) {
-  return (
-    <AvailabilityBadge
-      state={state}
-      size="default"
-      showMessage={true}
-      className={className}
-      {...props}
-    />
-  );
-}
-
-/**
  * Premium badge for featured/special items
  */
 export function PremiumAvailabilityBadge({
