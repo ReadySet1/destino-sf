@@ -25,7 +25,7 @@ export type StorefrontReason =
   | 'hidden_manually'
   | 'season_ended'
   | 'archived'
-  | 'private_in_square'
+  | 'hidden_private'
   | 'inactive_in_square';
 
 export interface StorefrontStatus {
@@ -72,10 +72,11 @@ function resolveLock(product: StorefrontProduct): StorefrontStatus | null {
   // Archiving also sets active to false, so it is checked first to report the real reason.
   if (product.isArchived) return lock('archived');
   if (product.active === false) return lock('inactive_in_square');
-  if (product.visibility === 'PRIVATE') return lock('private_in_square');
   if (product.itemState === 'INACTIVE' || product.itemState === 'ARCHIVED') {
     return lock('inactive_in_square');
   }
+  // The app writes PRIVATE too, so it hides the product but the admin can still change it.
+  if (product.visibility === 'PRIVATE') return build(AvailabilityState.HIDDEN, 'hidden_private');
   return null;
 }
 
