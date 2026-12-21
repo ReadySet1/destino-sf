@@ -14,6 +14,7 @@ import { verifyAdminAccess } from '@/lib/auth/admin-guard';
 import { resolveStorefrontStatus } from '@/lib/availability/storefront-status';
 import { RuleType } from '@/types/availability';
 import {
+  isCateringCategory,
   MANUAL_RULE_NAME,
   MANUAL_RULE_PRIORITY,
   MANUAL_STATUSES,
@@ -25,12 +26,6 @@ export const dynamic = 'force-dynamic';
 
 const paramsSchema = z.object({ id: z.string().uuid() });
 const bodySchema = z.object({ status: z.enum(MANUAL_STATUSES) });
-
-// Same rule as isCateringCategory in src/lib/square/sync.ts, without importing the Square client.
-function isCateringCategory(name: string): boolean {
-  const normalized = name.trim().toUpperCase();
-  return normalized === 'CATERING' || normalized.startsWith('CATERING-');
-}
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await authorize(params);

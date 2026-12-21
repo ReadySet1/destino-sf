@@ -4,6 +4,7 @@ import { AvailabilityQueries } from '@/lib/db/availability-queries';
 import { logger } from '@/utils/logger';
 import { withDatabaseConnection } from '@/lib/db-utils';
 import { verifyAdminAccess } from '@/lib/auth/admin-guard';
+import { MANUAL_RULE_NAME } from '@/lib/availability/manual-status';
 
 /**
  * POST /api/availability/bulk-apply
@@ -35,13 +36,25 @@ export async function POST(request: NextRequest): Promise<NextResponse<Availabil
       );
     }
 
-    const result = await withDatabaseConnection(async () => {
-      // Get the template rule
-      const templateRule = await AvailabilityQueries.getRuleById(templateRuleId);
-      if (!templateRule) {
-        throw new Error('Template rule not found');
-      }
+    const templateRule = await withDatabaseConnection(() =>
+      AvailabilityQueries.getRuleById(templateRuleId)
+    );
+    if (!templateRule) {
+      throw new Error('Template rule not found');
+    }
 
+    // The manual status belongs to one product and is set from the products table
+    if (templateRule.name === MANUAL_RULE_NAME) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'This rule is set per product from the products table',
+        },
+        { status: 400 }
+      );
+    }
+
+    const result = await withDatabaseConnection(async () => {
       const updatedRules: AvailabilityRule[] = [];
       const createdRules: AvailabilityRule[] = [];
 
