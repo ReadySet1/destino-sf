@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { revalidatePath } from 'next/cache';
-import { POST } from '@/app/api/admin/products/[id]/storefront-status/route';
+import { DELETE, POST } from '@/app/api/admin/products/[id]/storefront-status/route';
 import { prisma } from '@/lib/db-unified';
 import { createClient } from '@/utils/supabase/server';
 import { ensureUserProfile } from '@/middleware/profile-sync';
@@ -13,6 +13,7 @@ const tx = {
     update: jest.fn(),
     create: jest.fn(),
     count: jest.fn(),
+    updateMany: jest.fn(),
   },
   product: { update: jest.fn() },
 };
@@ -58,6 +59,14 @@ function call(body: unknown, id: string = PRODUCT_ID) {
   return POST(request, { params: Promise.resolve({ id }) });
 }
 
+function callDelete(id: string = PRODUCT_ID) {
+  const request = new NextRequest(
+    `http://localhost:3000/api/admin/products/${id}/storefront-status`,
+    { method: 'DELETE' }
+  );
+  return DELETE(request, { params: Promise.resolve({ id }) });
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
   (createClient as jest.Mock).mockResolvedValue({ auth: { getUser } });
@@ -73,6 +82,7 @@ beforeEach(() => {
   tx.availabilityRule.findFirst.mockResolvedValue(null);
   tx.availabilityRule.create.mockResolvedValue({ id: 'rule-new' });
   tx.availabilityRule.update.mockResolvedValue({ id: 'rule-1' });
+  tx.availabilityRule.updateMany.mockResolvedValue({ count: 1 });
   tx.product.update.mockResolvedValue({});
 });
 
@@ -274,6 +284,127 @@ describe('POST /api/admin/products/[id]/storefront-status', () => {
       await call({ status: 'hidden' });
       expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
       expect(tx.product.update).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('DELETE /api/admin/products/[id]/storefront-status', () => {
+  describe('rejections', () => {
+    it('returns 401 without a session and writes nothing', async () => {
+      getUser.mockResolvedValue({ data: { user: null }, error: null });
+      const res = await callDelete();
+      expect(res.status).toBe(401);
+      expect(transaction).not.toHaveBeenCalled();
+    });
+
+    it('returns 403 for a CUSTOMER and writes nothing', async () => {
+      (ensureUserProfile as jest.Mock).mockResolvedValue({
+        success: true,
+        profile: { id: ADMIN_ID, email: 'a@b.c', role: 'CUSTOMER' },
+      });
+      const res = await callDelete();
+      expect(res.status).toBe(403);
+      expect(transaction).not.toHaveBeenCalled();
+    });
+
+    it('returns 400 when the id is not a UUID', async () => {
+      const res = await callDelete('not-a-uuid');
+      expect(res.status).toBe(400);
+      expect(findUnique).not.toHaveBeenCalled();
+    });
+
+    it('returns 404 for an unknown product', async () => {
+      findUnique.mockResolvedValue(null);
+      const res = await callDelete();
+      expect(res.status).toBe(404);
+      expect(transaction).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['archived', { isArchived: true }],
+      ['inactive', { active: false }],
+      ['ARCHIVED in Square', { itemState: 'ARCHIVED' }],
+    ])('returns 409 for a %s product and writes nothing', async (_label, fields) => {
+      findUnique.mockResolvedValue({ ...baseProduct, ...fields });
+      const res = await callDelete();
+      expect(res.status).toBe(409);
+      expect(transaction).not.toHaveBeenCalled();
+    });
+
+    it('returns 409 for a catering product and writes nothing', async () => {
+      findUnique.mockResolvedValue({ ...baseProduct, category: { name: 'CATERING', slug: 'c' } });
+      const res = await callDelete();
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ reason: 'catering' });
+      expect(transaction).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('writes', () => {
+    it('soft-deletes the live manual rules of the product', async () => {
+      const res = await callDelete();
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ success: true, removed: 1 });
+      expect(tx.availabilityRule.updateMany).toHaveBeenCalledWith({
+        where: { productId: PRODUCT_ID, name: MANUAL_RULE_NAME, deletedAt: null },
+        data: { deletedAt: expect.any(Date), updatedBy: ADMIN_ID },
+      });
+    });
+
+    it('locks the product row before removing the manual rule', async () => {
+      await callDelete();
+      const [strings, ...values] = tx.$queryRaw.mock.calls[0];
+      expect((strings as string[]).join('?')).toMatch(
+        /FROM products WHERE id = \?::uuid FOR UPDATE$/
+      );
+      expect(values).toEqual([PRODUCT_ID]);
+      expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+        tx.availabilityRule.updateMany.mock.invocationCallOrder[0]
+      );
+    });
+
+    // The product flags are left as they are, so the other rules decide again.
+    it('leaves isAvailable and visibility untouched', async () => {
+      const res = await callDelete();
+      expect(res.status).toBe(200);
+      expect(tx.product.update).not.toHaveBeenCalled();
+      expect(tx.availabilityRule.create).not.toHaveBeenCalled();
+      expect(tx.availabilityRule.update).not.toHaveBeenCalled();
+    });
+
+    // Current behavior: a PRIVATE product stays PRIVATE after the manual rule is removed.
+    it('keeps a PRIVATE product PRIVATE', async () => {
+      findUnique.mockResolvedValue({ ...baseProduct, visibility: 'PRIVATE' });
+      const res = await callDelete();
+      expect(res.status).toBe(200);
+      expect(tx.availabilityRule.updateMany).toHaveBeenCalledTimes(1);
+      expect(tx.product.update).not.toHaveBeenCalled();
+    });
+
+    it('returns 200 when the product has no manual rule', async () => {
+      tx.availabilityRule.updateMany.mockResolvedValue({ count: 0 });
+      const res = await callDelete();
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ success: true, removed: 0 });
+      expect(tx.product.update).not.toHaveBeenCalled();
+    });
+
+    it('revalidates the same paths as a status change', async () => {
+      await callDelete();
+      const paths = (revalidatePath as jest.Mock).mock.calls.map(([path]) => path);
+      expect(paths).toEqual([
+        '/admin/products',
+        '/products',
+        '/products/pride-alfajores',
+        '/products/category/alfajores',
+      ]);
+    });
+
+    it('returns 500 when the write fails', async () => {
+      transaction.mockRejectedValue(new Error('db down'));
+      const res = await callDelete();
+      expect(res.status).toBe(500);
+      expect(revalidatePath).not.toHaveBeenCalled();
     });
   });
 });
