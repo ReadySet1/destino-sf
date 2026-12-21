@@ -5,6 +5,7 @@
 
 import { Product } from '@/types/product';
 import { AvailabilityState } from '@/types/availability';
+import { resolveFromEvaluatedState } from '@/lib/availability/storefront-status';
 
 // Enable debug logging in development
 const DEBUG = process.env.NODE_ENV === 'development';
@@ -24,50 +25,12 @@ function normalizeState(state: string): string {
 }
 
 /**
- * Determine the effective availability state for a product
- * Priority order:
- * 1. Evaluated availability from rules (if present)
- * 2. Database fields (isAvailable, isPreorder, itemState)
- * 3. Default to AVAILABLE
+ * Determine the effective availability state for a product.
+ * Delegates to the storefront resolver: Square/archive locks first, then the evaluated
+ * rule state (only when a rule was applied), then the database flags.
  */
 export function getEffectiveAvailabilityState(product: Product): string {
-  // Priority 1: Use evaluated availability from rules if available
-  if (product.evaluatedAvailability?.currentState) {
-    const state = normalizeState(product.evaluatedAvailability.currentState);
-
-    if (DEBUG) {
-      console.log(
-        `[Availability] ${product.name}: Using evaluated state: ${state} (${product.evaluatedAvailability.appliedRulesCount} rules applied)`
-      );
-    }
-
-    return state;
-  }
-
-  // Priority 2: Fall back to database fields
-  if (!product.isAvailable && !product.isPreorder) {
-    if (DEBUG) console.log(`[Availability] ${product.name}: HIDDEN (not available, not preorder)`);
-    return AvailabilityState.HIDDEN;
-  }
-
-  if (product.isPreorder) {
-    if (DEBUG) console.log(`[Availability] ${product.name}: PRE_ORDER (database flag)`);
-    return AvailabilityState.PRE_ORDER;
-  }
-
-  if (product.itemState === 'SEASONAL') {
-    if (DEBUG) console.log(`[Availability] ${product.name}: COMING_SOON (seasonal)`);
-    return AvailabilityState.COMING_SOON;
-  }
-
-  if (product.itemState === 'INACTIVE' || product.itemState === 'ARCHIVED') {
-    if (DEBUG) console.log(`[Availability] ${product.name}: HIDDEN (inactive/archived)`);
-    return AvailabilityState.HIDDEN;
-  }
-
-  // Default to available
-  if (DEBUG) console.log(`[Availability] ${product.name}: AVAILABLE (default)`);
-  return AvailabilityState.AVAILABLE;
+  return resolveFromEvaluatedState(product, product.evaluatedAvailability).state;
 }
 
 /**

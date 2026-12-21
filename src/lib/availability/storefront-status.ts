@@ -1,11 +1,12 @@
 /**
  * Storefront status resolver.
  * The single place that decides whether a product is shown and sellable in the store.
- * Pure: no database access and no logging needed for the result.
+ * No database access; it only logs stored rules it has to skip.
  */
 
 import { AvailabilityEngine } from '@/lib/availability/engine';
 import { AvailabilityState, type AvailabilityRule } from '@/types/availability';
+import { logger } from '@/utils/logger';
 
 export interface StorefrontProduct {
   active?: boolean | null;
@@ -68,13 +69,28 @@ function resolveLock(product: StorefrontProduct): StorefrontStatus | null {
   const lock = (reason: StorefrontReason) =>
     build(AvailabilityState.HIDDEN, reason, { locked: true });
 
-  if (product.active === false) return lock('inactive_in_square');
+  // Archiving also sets active to false, so it is checked first to report the real reason.
   if (product.isArchived) return lock('archived');
+  if (product.active === false) return lock('inactive_in_square');
   if (product.visibility === 'PRIVATE') return lock('private_in_square');
   if (product.itemState === 'INACTIVE' || product.itemState === 'ARCHIVED') {
     return lock('inactive_in_square');
   }
   return null;
+}
+
+// A malformed stored schedule must not break every product: skip that rule and log it.
+function isApplicable(rule: AvailabilityRule, now: Date): boolean {
+  try {
+    return AvailabilityEngine.isRuleApplicable(rule, now);
+  } catch (error) {
+    logger.warn('Skipping malformed availability rule', {
+      ruleId: rule.id,
+      productId: rule.productId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return false;
+  }
 }
 
 function latestEndedRule(rules: AvailabilityRule[], now: Date): Date | undefined {
@@ -118,7 +134,7 @@ export function resolveStorefrontStatus(
   const applied = rules
     .filter(rule => rule.enabled)
     .sort((a, b) => b.priority - a.priority)
-    .find(rule => AvailabilityEngine.isRuleApplicable(rule, now));
+    .find(rule => isApplicable(rule, now));
 
   if (applied) {
     const until = applied.endDate ? new Date(applied.endDate) : undefined;
@@ -132,6 +148,8 @@ export function resolveStorefrontStatus(
  * Resolve from an already computed engine evaluation when the rules are not at hand
  * (client components). The evaluated state is trusted only when a rule was applied;
  * otherwise the engine's default "available" is ignored and the flags decide.
+ * With no evaluation at all (the rules query failed), a product the listing shows keeps
+ * the pre-order or coming soon fallback it had before the resolver.
  */
 export function resolveFromEvaluatedState(
   product: StorefrontProduct,
@@ -142,6 +160,13 @@ export function resolveFromEvaluatedState(
 
   if (evaluated?.currentState && evaluated.appliedRulesCount > 0) {
     return build(normalizeState(evaluated.currentState), 'rule');
+  }
+
+  if (!evaluated && product.isAvailable) {
+    if (product.isPreorder) return build(AvailabilityState.PRE_ORDER, 'pre_order');
+    if (product.itemState === 'SEASONAL') {
+      return build(AvailabilityState.COMING_SOON, 'coming_soon');
+    }
   }
 
   return resolveFromFlags(product);

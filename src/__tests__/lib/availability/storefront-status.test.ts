@@ -5,6 +5,11 @@ import {
   type StorefrontStatus,
 } from '@/lib/availability/storefront-status';
 import { AvailabilityState, RuleType, type AvailabilityRule } from '@/types/availability';
+import { logger } from '@/utils/logger';
+
+jest.mock('@/utils/logger', () => ({
+  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+}));
 
 const NOW = new Date('2026-08-01T12:00:00Z');
 const PAST = new Date('2026-07-07T00:00:00Z');
@@ -215,5 +220,87 @@ describe('resolveFromEvaluatedState', () => {
     expect(
       resolveFromEvaluatedState(product(), { currentState, appliedRulesCount: 1 })
     ).toMatchObject({ state: HIDDEN, visible: false, purchasable: false });
+  });
+});
+
+describe('lock order', () => {
+  it('says archived when archiving also set active to false', () => {
+    expect(
+      resolveStorefrontStatus(product({ active: false, isArchived: true }), [], NOW)
+    ).toMatchObject({ state: HIDDEN, locked: true, reason: 'archived' });
+  });
+});
+
+describe('malformed stored rule', () => {
+  // daysOfWeek missing: the engine throws on `.includes`.
+  const malformed = rule({
+    id: 'bad-rule',
+    ruleType: RuleType.TIME_BASED,
+    state: HIDDEN,
+    priority: 10,
+    timeRestrictions: { startTime: '09:00', endTime: '17:00' } as never,
+  });
+
+  beforeEach(() => jest.mocked(logger.warn).mockClear());
+
+  it('skips the rule, uses the next one and logs it', () => {
+    const status = resolveStorefrontStatus(
+      product(),
+      [malformed, rule({ state: VIEW_ONLY, priority: 1 })],
+      NOW
+    );
+
+    expect(status).toMatchObject({ state: VIEW_ONLY, reason: 'rule' });
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('malformed'),
+      expect.objectContaining({ ruleId: 'bad-rule' })
+    );
+  });
+
+  it('falls back to the flags when it is the only rule', () => {
+    expect(resolveStorefrontStatus(product(), [malformed], NOW)).toMatchObject({
+      state: AVAILABLE,
+      reason: 'available',
+    });
+  });
+});
+
+// The rules query failed, so there is no evaluation: keep the fallback the detail page had
+// before the resolver, but only for products the listing shows (isAvailable true).
+describe('resolveFromEvaluatedState without an evaluation', () => {
+  it('keeps an isPreorder product on pre-order', () => {
+    expect(resolveFromEvaluatedState(product({ isPreorder: true }))).toMatchObject({
+      state: PRE_ORDER,
+      visible: true,
+      purchasable: true,
+      reason: 'pre_order',
+    });
+  });
+
+  it('keeps a SEASONAL product on coming soon', () => {
+    expect(resolveFromEvaluatedState(product({ itemState: 'SEASONAL' }))).toMatchObject({
+      state: COMING_SOON,
+      visible: true,
+      purchasable: false,
+      reason: 'coming_soon',
+    });
+  });
+
+  it('keeps isAvailable false + isPreorder true hidden, as the listing does', () => {
+    expect(
+      resolveFromEvaluatedState(product({ isAvailable: false, isPreorder: true }))
+    ).toMatchObject({
+      state: HIDDEN,
+      visible: false,
+      purchasable: false,
+      reason: 'hidden_manually',
+    });
+  });
+
+  it('keeps a plain available product available', () => {
+    expect(resolveFromEvaluatedState(product())).toMatchObject({
+      state: AVAILABLE,
+      reason: 'available',
+    });
   });
 });
