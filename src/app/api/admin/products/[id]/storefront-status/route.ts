@@ -23,6 +23,12 @@ export const dynamic = 'force-dynamic';
 const paramsSchema = z.object({ id: z.string().uuid() });
 const bodySchema = z.object({ status: z.enum(MANUAL_STATUSES) });
 
+// Same rule as isCateringCategory in src/lib/square/sync.ts, without importing the Square client.
+function isCateringCategory(name: string): boolean {
+  const normalized = name.trim().toUpperCase();
+  return normalized === 'CATERING' || normalized.startsWith('CATERING-');
+}
+
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const adminCheck = await verifyAdminAccess();
   if (!adminCheck.authorized || !adminCheck.user) {
@@ -55,7 +61,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       select: {
         id: true,
         slug: true,
-        category: { select: { slug: true } },
+        category: { select: { name: true, slug: true } },
         active: true,
         isArchived: true,
         visibility: true,
@@ -74,9 +80,27 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       );
     }
 
+    // Catering pages only check `active`, so a manual status would have no effect there.
+    if (isCateringCategory(product.category.name)) {
+      return NextResponse.json(
+        { success: false, error: 'Catering items are managed in Square', reason: 'catering' },
+        { status: 409 }
+      );
+    }
+
     await prisma.$transaction(async tx => {
+      // Explicit row lock: a concurrent save waits here instead of also missing the manual
+      // rule. It cannot rely on the product update below, which is sometimes skipped.
+      await tx.$queryRaw`SELECT id FROM products WHERE id = ${productId}::uuid FOR UPDATE`;
+
+      const otherRules = await tx.availabilityRule.count({
+        where: { productId, deletedAt: null, NOT: { name: MANUAL_RULE_NAME } },
+      });
+
       const existing = await tx.availabilityRule.findFirst({
         where: { productId, name: MANUAL_RULE_NAME, deletedAt: null },
+        // Oldest first, the same tie-break the storefront queries use.
+        orderBy: { createdAt: 'asc' },
         select: { id: true },
       });
 
@@ -99,13 +123,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         });
       }
 
-      await tx.product.update({
-        where: { id: productId },
-        data: {
-          isAvailable: effect.isAvailable,
-          ...(effect.visibility && { visibility: effect.visibility }),
-        },
-      });
+      // With other rules, isAvailable stays theirs, so removing the manual rule restores it.
+      const productData = {
+        ...(otherRules === 0 && { isAvailable: effect.isAvailable }),
+        ...(effect.visibility && { visibility: effect.visibility }),
+      };
+      if (Object.keys(productData).length > 0) {
+        await tx.product.update({ where: { id: productId }, data: productData });
+      }
     });
 
     revalidatePath('/admin/products');

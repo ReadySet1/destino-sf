@@ -7,7 +7,13 @@ import { ensureUserProfile } from '@/middleware/profile-sync';
 import { MANUAL_RULE_NAME, MANUAL_RULE_PRIORITY } from '@/lib/availability/manual-status';
 
 const tx = {
-  availabilityRule: { findFirst: jest.fn(), update: jest.fn(), create: jest.fn() },
+  $queryRaw: jest.fn(),
+  availabilityRule: {
+    findFirst: jest.fn(),
+    update: jest.fn(),
+    create: jest.fn(),
+    count: jest.fn(),
+  },
   product: { update: jest.fn() },
 };
 
@@ -33,7 +39,7 @@ const ADMIN_ID = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 const baseProduct = {
   id: PRODUCT_ID,
   slug: 'pride-alfajores',
-  category: { slug: 'alfajores' },
+  category: { name: 'ALFAJORES', slug: 'alfajores' },
   active: true,
   isArchived: false,
   visibility: 'PUBLIC',
@@ -62,6 +68,8 @@ beforeEach(() => {
   });
   findUnique.mockResolvedValue(baseProduct);
   transaction.mockImplementation(async (cb: (t: typeof tx) => unknown) => cb(tx));
+  tx.$queryRaw.mockResolvedValue([{ id: PRODUCT_ID }]);
+  tx.availabilityRule.count.mockResolvedValue(0);
   tx.availabilityRule.findFirst.mockResolvedValue(null);
   tx.availabilityRule.create.mockResolvedValue({ id: 'rule-new' });
   tx.availabilityRule.update.mockResolvedValue({ id: 'rule-1' });
@@ -117,6 +125,18 @@ describe('POST /api/admin/products/[id]/storefront-status', () => {
       expect(res.status).toBe(409);
       expect(transaction).not.toHaveBeenCalled();
     });
+
+    // Catering pages only check `active`, so a manual status would have no effect there.
+    it.each(['CATERING', 'CATERING- APPETIZERS', 'catering-buffet'])(
+      'returns 409 for a product in the %s category and writes nothing',
+      async name => {
+        findUnique.mockResolvedValue({ ...baseProduct, category: { name, slug: 'c' } });
+        const res = await call({ status: 'hidden' });
+        expect(res.status).toBe(409);
+        expect(await res.json()).toMatchObject({ reason: 'catering' });
+        expect(transaction).not.toHaveBeenCalled();
+      }
+    );
   });
 
   describe('writes', () => {
@@ -161,7 +181,7 @@ describe('POST /api/admin/products/[id]/storefront-status', () => {
     });
 
     it('skips the category path when the category has no slug', async () => {
-      findUnique.mockResolvedValue({ ...baseProduct, category: { slug: null } });
+      findUnique.mockResolvedValue({ ...baseProduct, category: { name: 'ALFAJORES', slug: null } });
       const res = await call({ status: 'hidden' });
       expect(res.status).toBe(200);
       const paths = (revalidatePath as jest.Mock).mock.calls.map(([path]) => path);
@@ -194,10 +214,66 @@ describe('POST /api/admin/products/[id]/storefront-status', () => {
       expect(res.status).toBe(200);
       expect(tx.availabilityRule.findFirst).toHaveBeenCalledWith({
         where: { productId: PRODUCT_ID, name: MANUAL_RULE_NAME, deletedAt: null },
+        orderBy: { createdAt: 'asc' },
         select: { id: true },
       });
       expect(tx.availabilityRule.create).toHaveBeenCalledTimes(1);
       expect(tx.availabilityRule.update).not.toHaveBeenCalled();
+    });
+  });
+
+  // With other rules the product flags belong to them: deleting the manual rule later must
+  // bring back the original isAvailable (for example off-season = false).
+  describe('when the product has other rules', () => {
+    beforeEach(() => tx.availabilityRule.count.mockResolvedValue(1));
+
+    it('counts only live rules other than the manual one', async () => {
+      await call({ status: 'hidden' });
+      expect(tx.availabilityRule.count).toHaveBeenCalledWith({
+        where: { productId: PRODUCT_ID, deletedAt: null, NOT: { name: MANUAL_RULE_NAME } },
+      });
+    });
+
+    it('on_sale writes visibility but keeps isAvailable', async () => {
+      const res = await call({ status: 'on_sale' });
+      expect(res.status).toBe(200);
+      expect(tx.product.update).toHaveBeenCalledWith({
+        where: { id: PRODUCT_ID },
+        data: { visibility: 'PUBLIC' },
+      });
+    });
+
+    it('hidden leaves the product row untouched', async () => {
+      const res = await call({ status: 'hidden' });
+      expect(res.status).toBe(200);
+      expect(tx.product.update).not.toHaveBeenCalled();
+      expect(tx.availabilityRule.create).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // Two saves at once must not both miss the manual rule and create two.
+  describe('concurrent saves', () => {
+    const lockQuery = () => {
+      const [strings, ...values] = tx.$queryRaw.mock.calls[0];
+      return { sql: (strings as string[]).join('?'), values };
+    };
+
+    it('locks the product row before looking up the manual rule', async () => {
+      await call({ status: 'show_only' });
+      const { sql, values } = lockQuery();
+      expect(sql).toMatch(/FROM products WHERE id = \?::uuid FOR UPDATE$/);
+      expect(sql).not.toMatch(/NOWAIT|SKIP LOCKED/);
+      expect(values).toEqual([PRODUCT_ID]);
+      expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+        tx.availabilityRule.findFirst.mock.invocationCallOrder[0]
+      );
+    });
+
+    it('still locks when there is nothing to write on the product', async () => {
+      tx.availabilityRule.count.mockResolvedValue(1);
+      await call({ status: 'hidden' });
+      expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(tx.product.update).not.toHaveBeenCalled();
     });
   });
 });
