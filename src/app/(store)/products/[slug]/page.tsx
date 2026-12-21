@@ -270,6 +270,7 @@ export default async function ProductPage({ params }: PageProps) {
     isAvailable: dbProduct.isAvailable ?? true,
     isPreorder: dbProduct.isPreorder ?? false,
     visibility: dbProduct.visibility,
+    isArchived: dbProduct.isArchived,
     itemState: dbProduct.itemState,
     preorderStartDate: dbProduct.preorderStartDate,
     preorderEndDate: dbProduct.preorderEndDate,
