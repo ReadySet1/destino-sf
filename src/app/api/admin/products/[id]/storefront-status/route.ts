@@ -1,6 +1,9 @@
 /**
  * POST /api/admin/products/[id]/storefront-status
  * Sets the manual storefront status (on_sale, show_only, hidden) of one product.
+ *
+ * DELETE /api/admin/products/[id]/storefront-status
+ * Removes that manual status, so the product's other rules and flags decide again.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -25,20 +28,9 @@ const paramsSchema = z.object({ id: z.string().uuid() });
 const bodySchema = z.object({ status: z.enum(MANUAL_STATUSES) });
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const adminCheck = await verifyAdminAccess();
-  if (!adminCheck.authorized || !adminCheck.user) {
-    return NextResponse.json(
-      { success: false, error: adminCheck.error },
-      { status: adminCheck.statusCode ?? 401 }
-    );
-  }
-  const userId = adminCheck.user.id;
-
-  const parsedParams = paramsSchema.safeParse(await params);
-  if (!parsedParams.success) {
-    return NextResponse.json({ success: false, error: 'Invalid product id' }, { status: 400 });
-  }
-  const productId = parsedParams.data.id;
+  const auth = await authorize(params);
+  if (auth instanceof NextResponse) return auth;
+  const { userId, productId } = auth;
 
   const parsedBody = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsedBody.success) {
@@ -51,37 +43,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const effect = MANUAL_STATUS_MAP[status];
 
   try {
-    const product = await prisma.product.findUnique({
-      where: { id: productId },
-      select: {
-        id: true,
-        slug: true,
-        category: { select: { name: true, slug: true } },
-        active: true,
-        isArchived: true,
-        visibility: true,
-        itemState: true,
-      },
-    });
-    if (!product) {
-      return NextResponse.json({ success: false, error: 'Product not found' }, { status: 404 });
-    }
-
-    const lock = resolveStorefrontStatus(product, []);
-    if (lock.locked) {
-      return NextResponse.json(
-        { success: false, error: 'Product is locked by Square or archiving', reason: lock.reason },
-        { status: 409 }
-      );
-    }
-
-    // Catering pages only check `active`, so a manual status would have no effect there.
-    if (isCateringCategory(product.category.name)) {
-      return NextResponse.json(
-        { success: false, error: 'Catering items are managed in Square', reason: 'catering' },
-        { status: 409 }
-      );
-    }
+    const product = await findEditableProduct(productId);
+    if (product instanceof NextResponse) return product;
 
     await prisma.$transaction(async tx => {
       // Explicit row lock: a concurrent save waits here instead of also missing the manual
@@ -128,11 +91,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       }
     });
 
-    revalidatePath('/admin/products');
-    revalidatePath('/products');
-    // Without a slug the id URL only redirects, so there is no cached page to refresh.
-    if (product.slug) revalidatePath(`/products/${product.slug}`);
-    if (product.category.slug) revalidatePath(`/products/category/${product.category.slug}`);
+    revalidateProductPaths(product);
 
     return NextResponse.json({ success: true, status });
   } catch (error) {
@@ -142,4 +101,109 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       { status: 500 }
     );
   }
+}
+
+export async function DELETE(
+  _request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const auth = await authorize(params);
+  if (auth instanceof NextResponse) return auth;
+  const { userId, productId } = auth;
+
+  try {
+    const product = await findEditableProduct(productId);
+    if (product instanceof NextResponse) return product;
+
+    const removed = await prisma.$transaction(async tx => {
+      // Same row lock as POST, so a concurrent save cannot recreate the rule mid-removal.
+      await tx.$queryRaw`SELECT id FROM products WHERE id = ${productId}::uuid FOR UPDATE`;
+
+      // Soft delete, as the rule screens do: every rule query skips rows with deletedAt.
+      // The product flags stay as they are, so the other rules decide again.
+      const { count } = await tx.availabilityRule.updateMany({
+        where: { productId, name: MANUAL_RULE_NAME, deletedAt: null },
+        data: { deletedAt: new Date(), updatedBy: userId },
+      });
+      return count;
+    });
+
+    revalidateProductPaths(product);
+
+    return NextResponse.json({ success: true, removed });
+  } catch (error) {
+    console.error('Failed to remove the manual storefront status', { productId, error });
+    return NextResponse.json(
+      { success: false, error: 'Failed to remove the manual storefront status' },
+      { status: 500 }
+    );
+  }
+}
+
+/** Admin session and a valid product id, or the error response to return. */
+async function authorize(
+  params: Promise<{ id: string }>
+): Promise<NextResponse | { userId: string; productId: string }> {
+  const adminCheck = await verifyAdminAccess();
+  if (!adminCheck.authorized || !adminCheck.user) {
+    return NextResponse.json(
+      { success: false, error: adminCheck.error },
+      { status: adminCheck.statusCode ?? 401 }
+    );
+  }
+
+  const parsedParams = paramsSchema.safeParse(await params);
+  if (!parsedParams.success) {
+    return NextResponse.json({ success: false, error: 'Invalid product id' }, { status: 400 });
+  }
+
+  return { userId: adminCheck.user.id, productId: parsedParams.data.id };
+}
+
+/** The product when its manual status can be changed, or the error response to return. */
+async function findEditableProduct(productId: string) {
+  const product = await prisma.product.findUnique({
+    where: { id: productId },
+    select: {
+      id: true,
+      slug: true,
+      category: { select: { name: true, slug: true } },
+      active: true,
+      isArchived: true,
+      visibility: true,
+      itemState: true,
+    },
+  });
+  if (!product) {
+    return NextResponse.json({ success: false, error: 'Product not found' }, { status: 404 });
+  }
+
+  const lock = resolveStorefrontStatus(product, []);
+  if (lock.locked) {
+    return NextResponse.json(
+      { success: false, error: 'Product is locked by Square or archiving', reason: lock.reason },
+      { status: 409 }
+    );
+  }
+
+  // Catering pages only check `active`, so a manual status would have no effect there.
+  if (isCateringCategory(product.category.name)) {
+    return NextResponse.json(
+      { success: false, error: 'Catering items are managed in Square', reason: 'catering' },
+      { status: 409 }
+    );
+  }
+
+  return product;
+}
+
+function revalidateProductPaths(product: {
+  slug: string | null;
+  category: { slug: string | null };
+}) {
+  revalidatePath('/admin/products');
+  revalidatePath('/products');
+  // Without a slug the id URL only redirects, so there is no cached page to refresh.
+  if (product.slug) revalidatePath(`/products/${product.slug}`);
+  if (product.category.slug) revalidatePath(`/products/category/${product.category.slug}`);
 }
