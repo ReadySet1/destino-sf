@@ -130,7 +130,6 @@ const PUBLIC_ACTIONS: Record<string, string[]> = {
     'signOutAction',
     'signUpAction',
   ],
-  'app/actions/createManualOrder.ts': ['updateOrderWithManualPayment'],
   'app/actions/duplicate-prevention.ts': ['checkForDuplicateOrders'],
   'app/actions/orders.ts': [
     'createManualPaymentOrder',
@@ -308,7 +307,10 @@ describe('label purchase from checkout and webhooks', () => {
 });
 
 describe('server-only modules', () => {
-  it.each(['lib/profile-sync.ts'])('%s exports no Server Actions', file => {
-    expect(actions.map(([, actionFile]) => actionFile)).not.toContain(file);
-  });
+  it.each(['lib/profile-sync.ts', 'app/actions/createManualOrder.ts'])(
+    '%s exports no Server Actions',
+    file => {
+      expect(actions.map(([, actionFile]) => actionFile)).not.toContain(file);
+    }
+  );
 });
