@@ -53,9 +53,15 @@ describe('coversOtherRules', () => {
     expect(coversOtherRules([manual(), rule()])).toBe(true);
   });
 
-  // Same test as the route: a disabled rule still counts.
-  it('is true when the other rule is disabled', () => {
-    expect(coversOtherRules([manual(), rule({ enabled: false })])).toBe(true);
+  // A disabled rule decides nothing, so there are no dates to go back to.
+  it('is false when the only other rule is disabled', () => {
+    expect(coversOtherRules([manual(), rule({ enabled: false })])).toBe(false);
+  });
+
+  it('is true when one other rule is disabled and another is enabled', () => {
+    expect(
+      coversOtherRules([manual(), rule({ id: 'off', enabled: false }), rule({ id: 'on' })])
+    ).toBe(true);
   });
 
   it('is false with only the manual rule', () => {

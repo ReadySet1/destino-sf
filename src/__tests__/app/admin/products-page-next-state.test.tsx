@@ -146,7 +146,7 @@ describe('ProductsPage manual status over other rules', () => {
 
     expect(flags).toEqual({
       covering: true,
-      'covering-disabled': true,
+      'covering-disabled': false,
       'manual-only': false,
       'older-tie': false,
       private: false,

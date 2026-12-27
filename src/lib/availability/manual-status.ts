@@ -38,19 +38,19 @@ export const MANUAL_STATUS_MAP: Record<ManualStatus, ManualStatusEffect> = {
   hidden: { ruleState: AvailabilityState.HIDDEN, isAvailable: false },
 };
 
-type StoredRule = Pick<AvailabilityRule, 'name'> & { deletedAt?: Date | null };
+type StoredRule = Pick<AvailabilityRule, 'name' | 'enabled'> & { deletedAt?: Date | null };
 
 /**
- * True when the product has its manual rule and at least one other rule.
- * "Other rule" is the test the storefront-status route runs before it writes isAvailable
- * (the count in src/app/api/admin/products/[id]/storefront-status/route.ts): any rule that
- * is not the manual one and is not deleted, enabled or not.
+ * True when the product has its manual rule and at least one other rule that is not deleted
+ * and is enabled, so removing the manual rule gives the scheduled dates back.
+ * Not the same test as the count in src/app/api/admin/products/[id]/storefront-status/route.ts:
+ * the route also counts disabled rules, so isAvailable stays theirs if they are enabled again.
  */
 export function coversOtherRules(rules: StoredRule[]): boolean {
   const live = rules.filter(rule => !rule.deletedAt);
   return (
     live.some(rule => rule.name === MANUAL_RULE_NAME) &&
-    live.some(rule => rule.name !== MANUAL_RULE_NAME)
+    live.some(rule => rule.name !== MANUAL_RULE_NAME && rule.enabled)
   );
 }
 
