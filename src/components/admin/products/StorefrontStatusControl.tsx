@@ -202,10 +202,7 @@ export function StorefrontStatusControl({
             Use scheduled dates
           </button>
         )}
-        <Link
-          href={`/admin/products/availability?productId=${productId}`}
-          className="text-indigo-600 hover:text-indigo-900"
-        >
+        <Link href="/admin/products/availability" className="text-indigo-600 hover:text-indigo-900">
           Advanced rules
         </Link>
       </div>

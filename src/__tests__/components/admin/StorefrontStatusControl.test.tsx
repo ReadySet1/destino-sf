@@ -237,11 +237,11 @@ describe('StorefrontStatusControl', () => {
     expect(option('On sale')).toHaveAttribute('aria-checked', 'true');
   });
 
-  it('links to the advanced rules for the product', () => {
+  it('links to the advanced rules screen', () => {
     renderControl(status());
     expect(screen.getByRole('link', { name: /advanced rules/i })).toHaveAttribute(
       'href',
-      '/admin/products/availability?productId=p1'
+      '/admin/products/availability'
     );
   });
 });
