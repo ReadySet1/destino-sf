@@ -119,11 +119,12 @@ export async function DELETE(
       // Same row lock as POST, so a concurrent save cannot recreate the rule mid-removal.
       await tx.$queryRaw`SELECT id FROM products WHERE id = ${productId}::uuid FOR UPDATE`;
 
-      // Soft delete, as the rule screens do: every rule query skips rows with deletedAt.
+      // Soft delete and disable: rule queries skip rows with deletedAt, and jobs that
+      // select rules by `enabled` skip it too.
       // The product flags stay as they are, so the other rules decide again.
       const { count } = await tx.availabilityRule.updateMany({
         where: { productId, name: MANUAL_RULE_NAME, deletedAt: null },
-        data: { deletedAt: new Date(), updatedBy: userId },
+        data: { deletedAt: new Date(), enabled: false, updatedBy: userId },
       });
       return count;
     });

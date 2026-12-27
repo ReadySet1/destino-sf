@@ -341,13 +341,13 @@ describe('DELETE /api/admin/products/[id]/storefront-status', () => {
   });
 
   describe('writes', () => {
-    it('soft-deletes the live manual rules of the product', async () => {
+    it('soft-deletes and disables the live manual rules of the product', async () => {
       const res = await callDelete();
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ success: true, removed: 1 });
       expect(tx.availabilityRule.updateMany).toHaveBeenCalledWith({
         where: { productId: PRODUCT_ID, name: MANUAL_RULE_NAME, deletedAt: null },
-        data: { deletedAt: expect.any(Date), updatedBy: ADMIN_ID },
+        data: { deletedAt: expect.any(Date), enabled: false, updatedBy: ADMIN_ID },
       });
     });
 
