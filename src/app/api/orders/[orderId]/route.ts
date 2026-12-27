@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getOrderById } from '@/app/actions';
+import { getOrderById } from '@/lib/order-lookup';
 import { verifyAdminAccess } from '@/lib/auth/admin-guard';
 import { logger } from '@/utils/logger';
 import { createClient } from '@/utils/supabase/server';

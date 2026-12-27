@@ -135,7 +135,6 @@ const PUBLIC_ACTIONS: Record<string, string[]> = {
     'createManualPaymentOrder',
     'createOrder',
     'createOrderAndGenerateCheckoutUrl',
-    'getOrderById',
     'validateOrderMinimumsServer',
   ],
   'app/actions/shipping.ts': ['getShippingRates', 'trackShipment'],
@@ -311,6 +310,13 @@ describe('server-only modules', () => {
     '%s exports no Server Actions',
     file => {
       expect(actions.map(([, actionFile]) => actionFile)).not.toContain(file);
+    }
+  );
+
+  it.each([['getOrderById', 'app/actions/orders.ts']])(
+    '%s (%s) is not a Server Action',
+    (name, file) => {
+      expect(actions).not.toContainEqual([name, file]);
     }
   );
 });
