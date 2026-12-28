@@ -16,6 +16,7 @@ import { AvailabilityEngine } from '@/lib/availability/engine';
 import { logger } from '@/utils/logger';
 import { withDatabaseConnection } from '@/lib/db-utils';
 import { verifyAdminAccess } from '@/lib/auth/admin-guard';
+import { revalidateAvailabilityPaths } from '@/lib/availability/store-revalidation';
 
 /**
  * Server actions for availability management
@@ -59,11 +60,7 @@ export async function createAvailabilityRule(
       await AvailabilityScheduler.scheduleRuleChanges(result);
     }
 
-    // Revalidate relevant pages
-    revalidatePath('/admin/products'); // Main product list
-    revalidatePath('/admin/products/availability');
-    revalidatePath(`/admin/products/availability/${productId}`);
-    revalidatePath(`/products/${productId}`);
+    await revalidateAvailabilityPaths([productId]);
 
     logger.info('Created availability rule via server action', {
       ruleId: result.id,
@@ -118,11 +115,7 @@ export async function updateAvailabilityRule(
     // Reschedule automated state changes
     await AvailabilityScheduler.scheduleRuleChanges(result);
 
-    // Revalidate relevant pages
-    revalidatePath('/admin/products'); // Main product list
-    revalidatePath('/admin/products/availability');
-    revalidatePath(`/admin/products/availability/${result.productId}`);
-    revalidatePath(`/products/${result.productId}`);
+    await revalidateAvailabilityPaths([result.productId]);
 
     logger.info('Updated availability rule via server action', {
       ruleId,
@@ -156,21 +149,22 @@ export async function deleteAvailabilityRule(
       return { success: false, error: authResult.error };
     }
 
-    // Get the rule to find the product ID for revalidation
-    const rules = await AvailabilityQueries.getProductRules('dummy'); // We need the product ID
-    const rule = rules.find(r => r.id === ruleId);
+    // Read the product before deleting, only to refresh its pages: a failure must not block the delete.
+    let productId: string | undefined;
+    try {
+      productId = (await AvailabilityQueries.getRuleById(ruleId))?.productId;
+    } catch (error) {
+      logger.warn('Could not find the rule product for page refresh', {
+        ruleId,
+        error: error instanceof Error ? error.message : 'Unknown error',
+      });
+    }
 
     await withDatabaseConnection(async () => {
       await AvailabilityQueries.deleteRule(ruleId, authResult.user!.id);
     });
 
-    // Revalidate relevant pages
-    revalidatePath('/admin/products'); // Main product list
-    revalidatePath('/admin/products/availability');
-    if (rule?.productId) {
-      revalidatePath(`/admin/products/availability/${rule.productId}`);
-      revalidatePath(`/products/${rule.productId}`);
-    }
+    await revalidateAvailabilityPaths(productId ? [productId] : []);
 
     logger.info('Deleted availability rule via server action', {
       ruleId,
@@ -252,13 +246,7 @@ export async function bulkUpdateAvailability(
       }
     }
 
-    // Revalidate relevant pages
-    revalidatePath('/admin/products'); // Main product list
-    revalidatePath('/admin/products/availability');
-    for (const productId of request.productIds) {
-      revalidatePath(`/admin/products/availability/${productId}`);
-      revalidatePath(`/products/${productId}`);
-    }
+    await revalidateAvailabilityPaths(request.productIds);
 
     logger.info('Bulk availability operation completed', {
       operation: request.operation,
