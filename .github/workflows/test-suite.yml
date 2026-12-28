@@ -84,6 +84,9 @@ jobs:
     name: Build Application
     runs-on: ubuntu-latest
     needs: setup
+    env:
+      # next build exceeds the default ~2 GB V8 heap; a11y-tests.yml uses the same value.
+      NODE_OPTIONS: '--max-old-space-size=4096'
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
