@@ -181,9 +181,6 @@ importers:
       jest-junit:
         specifier: ^16.0.0
         version: 16.0.0
-      jest-watch-typeahead:
-        specifier: ^3.0.1
-        version: 3.0.1(jest@30.5.2(@types/node@22.10.2)(ts-node@10.9.2(@types/node@22.10.2)(typescript@5.9.3)))
       lucide-react:
         specifier: ^0.468.0
         version: 0.468.0(react@19.2.8)
@@ -356,6 +353,9 @@ importers:
       jest-mock-extended:
         specifier: ^4.0.2
         version: 4.0.2(@jest/globals@30.5.2)(jest@30.5.2(@types/node@22.10.2)(ts-node@10.9.2(@types/node@22.10.2)(typescript@5.9.3)))(typescript@5.9.3)
+      jest-watch-typeahead:
+        specifier: ^3.0.1
+        version: 3.0.1(jest@30.5.2(@types/node@22.10.2)(ts-node@10.9.2(@types/node@22.10.2)(typescript@5.9.3)))
       k6:
         specifier: ^0.0.0
         version: 0.0.0
