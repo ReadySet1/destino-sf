@@ -26,8 +26,8 @@ import fs from 'fs';
 import path from 'path';
 import readline from 'readline';
 import { gunzipSync } from 'zlib';
-import { URL } from 'url';
 import { config } from 'dotenv';
+import { parseDatabaseUrl, type DatabaseConnectionInfo } from './lib/parse-database-url';
 
 // Load environment variables from .env.local
 config({ path: path.resolve(process.cwd(), '.env.local') });
@@ -47,15 +47,6 @@ interface RestoreConfig {
   dryRun: boolean;
   verbose: boolean;
   skipErrors: boolean;
-}
-
-interface DatabaseConnectionInfo {
-  host: string;
-  port: string;
-  database: string;
-  username: string;
-  password: string;
-  sslMode?: string;
 }
 
 interface RestoreResult {
@@ -219,28 +210,6 @@ SUPPORTED FORMATS:
   - Directory format (.dir)
   - Automatic compression detection
   `);
-}
-
-/**
- * Parse DATABASE_URL or DIRECT_URL to extract connection parameters
- */
-function parseDatabaseUrl(databaseUrl: string): DatabaseConnectionInfo {
-  try {
-    const url = new URL(databaseUrl);
-
-    return {
-      host: url.hostname,
-      port: url.port || '5432',
-      database: url.pathname.slice(1), // Remove leading slash
-      username: url.username,
-      password: url.password,
-      sslMode: url.searchParams.get('sslmode') || 'require',
-    };
-  } catch (error) {
-    throw new Error(
-      `Invalid database URL format: ${error instanceof Error ? error.message : 'Unknown error'}`
-    );
-  }
 }
 
 /**

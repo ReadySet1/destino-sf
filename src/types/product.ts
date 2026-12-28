@@ -30,6 +30,7 @@ export interface Product {
 
   // Availability fields for pre-order and seasonal items
   visibility?: string | null;
+  isArchived?: boolean;
   isAvailable?: boolean;
   isPreorder?: boolean;
   preorderStartDate?: Date | null;

@@ -24,6 +24,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Loader2, AlertCircle, CheckCircle2, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { type AvailabilityRule } from '@/types/availability';
+import { MANUAL_RULE_NAME } from '@/lib/availability/manual-status';
 
 interface RuleAggregation {
   templateRule: AvailabilityRule;
@@ -68,7 +69,10 @@ export function BulkRuleModal({
         throw new Error(data.error || 'Failed to fetch rules');
       }
 
-      const allRules = (data.data || []) as AvailabilityRule[];
+      // Each product's manual status is set from the products table, one product at a time
+      const allRules = ((data.data || []) as AvailabilityRule[]).filter(
+        rule => rule.name !== MANUAL_RULE_NAME
+      );
 
       // Group rules by name and aggregate statistics
       const rulesByName = new Map<string, RuleAggregation>();

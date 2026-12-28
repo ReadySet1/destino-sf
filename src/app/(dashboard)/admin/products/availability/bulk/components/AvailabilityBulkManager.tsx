@@ -53,6 +53,7 @@ import {
   type BulkAvailabilityRequest,
 } from '@/types/availability';
 import { bulkUpdateAvailability } from '@/actions/availability';
+import { MANUAL_RULE_NAME } from '@/lib/availability/manual-status';
 import { cn } from '@/lib/utils';
 import { formatCurrency } from '@/utils/formatting';
 
@@ -205,8 +206,9 @@ export function AvailabilityBulkManager({ initialProductIds = [] }: Availability
 
       if (response.ok) {
         const data = await response.json();
-        const rules = data.success ? data.data : [];
-        setExistingRules(rules);
+        const rules: AvailabilityRule[] = data.success ? data.data : [];
+        // Each product's manual status is set from the products table, one product at a time
+        setExistingRules(rules.filter(rule => rule.name !== MANUAL_RULE_NAME));
       } else {
         toast.error('Failed to load existing rules');
       }

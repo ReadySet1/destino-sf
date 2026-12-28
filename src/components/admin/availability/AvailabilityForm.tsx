@@ -52,6 +52,8 @@ interface QuickTemplate {
 
 interface AvailabilityFormProps {
   productId?: string;
+  /** Shown read-only while editing, so the admin can see which product the rule belongs to. */
+  productName?: string;
   rule?: AvailabilityRule;
   template?: QuickTemplate;
   onSuccess?: (rule: AvailabilityRule) => void;
@@ -62,6 +64,7 @@ interface AvailabilityFormProps {
 
 export function AvailabilityForm({
   productId,
+  productName,
   rule,
   template,
   onSuccess,
@@ -530,7 +533,9 @@ export function AvailabilityForm({
             </h2>
             <p className="text-indigo-100 text-sm mt-1">
               {rule
-                ? 'Update rule settings and apply to multiple products'
+                ? showProductSelector
+                  ? 'Update rule settings and apply to multiple products'
+                  : 'Update the rule settings for this product'
                 : 'Configure availability settings for one or more products'}
             </p>
           </div>
@@ -547,6 +552,17 @@ export function AvailabilityForm({
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4 pt-6">
+            {/* Product being edited */}
+            {rule && productName && (
+              <div
+                data-testid="editing-product"
+                className="rounded-lg border border-indigo-200 bg-indigo-50 p-4"
+              >
+                <p className="text-sm font-medium text-indigo-700">Product</p>
+                <p className="text-xl font-bold text-gray-900 break-words">{productName}</p>
+              </div>
+            )}
+
             {/* Product Selector */}
             {showProductSelector && (
               <div className="space-y-3 pb-4 border-b border-gray-200">

@@ -19,8 +19,11 @@ import { FormIcons } from '@/components/ui/form/FormIcons';
 
 // Import availability system
 import { AvailabilityQueries } from '@/lib/db/availability-queries';
-import { AvailabilityEngine } from '@/lib/availability/engine';
-import { AvailabilityState } from '@/types/availability';
+import {
+  resolveStorefrontStatus,
+  type StorefrontStatus,
+} from '@/lib/availability/storefront-status';
+import { coversOtherRules, manualRuleWins } from '@/lib/availability/manual-status';
 import { ProductsTable } from '@/components/admin/products/ProductsTable';
 
 // Force dynamic rendering to avoid build-time database queries
@@ -61,15 +64,8 @@ type ProductWithCategory = {
   availabilityStart?: Date | null;
   availabilityEnd?: Date | null;
 
-  // New availability evaluation result
-  evaluatedAvailability?: {
-    currentState: AvailabilityState;
-    appliedRulesCount: number;
-    nextStateChange?: {
-      date: Date;
-      newState: AvailabilityState;
-    };
-  };
+  // What the store shows for this product, from the shared resolver
+  storefrontStatus: StorefrontStatus;
 };
 
 type ProductPageProps = {
@@ -235,15 +231,25 @@ export default async function ProductsPage({ searchParams }: ProductPageProps) {
     return 0;
   };
 
-  // Fetch availability rules for all products and evaluate them
+  // Fetch availability rules for all products; the resolver turns them into a status
   const productIds = productsFromDb.map((product: any) => product.id);
   const availabilityRules = await AvailabilityQueries.getMultipleProductRules(productIds);
-  const availabilityEvaluations =
-    await AvailabilityEngine.evaluateMultipleProducts(availabilityRules);
+  const now = new Date();
 
   // Transform the products to match our expected type
   const products = productsFromDb.map((product: any) => {
-    const evaluation = availabilityEvaluations.get(product.id);
+    const rules = availabilityRules.get(product.id) ?? [];
+    // Same resolver the store uses, for every product, with or without rules
+    const storefrontStatus = resolveStorefrontStatus(product, rules, now);
+    // What the store shows once the current status ends (1 ms after until)
+    const storefrontNextState = storefrontStatus.until
+      ? resolveStorefrontStatus(product, rules, new Date(storefrontStatus.until.getTime() + 1))
+          .state
+      : undefined;
+    // The manual status is in effect (a rule decides, no lock or PRIVATE first) and has
+    // other rules under it
+    const storefrontCoversRules =
+      storefrontStatus.reason === 'rule' && coversOtherRules(rules) && manualRuleWins(rules, now);
 
     return {
       id: product.id,
@@ -278,14 +284,9 @@ export default async function ProductsPage({ searchParams }: ProductPageProps) {
       availabilityStart: product.availabilityStart,
       availabilityEnd: product.availabilityEnd,
 
-      // New availability evaluation result
-      evaluatedAvailability: evaluation
-        ? {
-            currentState: evaluation.currentState,
-            appliedRulesCount: evaluation.appliedRules.length,
-            nextStateChange: evaluation.nextStateChange,
-          }
-        : undefined,
+      storefrontStatus,
+      storefrontNextState,
+      storefrontCoversRules,
     };
   });
 

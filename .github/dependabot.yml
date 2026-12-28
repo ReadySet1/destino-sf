@@ -62,6 +62,10 @@ updates:
       - dependency-name: zustand
         update-types:
           - version-update:semver-major
+      # 13.x depends on an ESM-only json-schema-ref-parser that Jest cannot load.
+      - dependency-name: "@apidevtools/swagger-parser"
+        update-types:
+          - version-update:semver-major
       - dependency-name: "@supabase/supabase-js"
         update-types:
           - version-update:semver-major
