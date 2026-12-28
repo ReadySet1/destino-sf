@@ -206,7 +206,7 @@
     "react-dom": "19.2.8",
     "react-email": "^6.9.3",
     "react-hook-form": "^7.62.0",
-    "react-markdown": "^9.0.1",
+    "react-markdown": "^10.1.0",
     "react-remove-scroll": "^2.7.1",
     "remark-gfm": "^4.0.0",
     "resend": "^4.8.0",
