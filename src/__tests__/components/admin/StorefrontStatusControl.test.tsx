@@ -208,14 +208,21 @@ describe('StorefrontStatusControl', () => {
     expect(option('Show only')).not.toBeDisabled();
   });
 
-  it('rolls back and shows an error on a failed request', async () => {
-    fetchMock.mockResolvedValue({ ok: false, json: async () => ({ error: 'Boom' }) });
+  it('rolls back, shows the error and refreshes on a failed request', async () => {
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 409,
+      json: async () => ({ error: 'Status changed elsewhere' }),
+    });
     renderControl(status());
     fireEvent.click(option('Hidden'));
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Boom'));
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
+    expect(toast.error).toHaveBeenCalledWith('Status changed elsewhere');
+    expect((toast.error as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
+      mockRefresh.mock.invocationCallOrder[0]
+    );
     expect(option('On sale')).toHaveAttribute('aria-checked', 'true');
-    expect(mockRefresh).not.toHaveBeenCalled();
   });
 
   it('does nothing when the selected option is clicked', () => {
@@ -235,6 +242,42 @@ describe('StorefrontStatusControl', () => {
       <StorefrontStatusControl productId="p1" productName="Gingerbread" status={status()} />
     );
     expect(option('On sale')).toHaveAttribute('aria-checked', 'true');
+  });
+
+  // Another row's refresh hands every row a new status object while this one is saving.
+  describe('a new status while the request is pending', () => {
+    const control = (s: StorefrontStatus) => (
+      <StorefrontStatusControl productId="p1" productName="Gingerbread" status={s} />
+    );
+    const startPending = () => {
+      let settle!: (response: unknown) => void;
+      fetchMock.mockReturnValue(new Promise(resolve => (settle = resolve)));
+      const { rerender } = renderControl(status());
+      fireEvent.click(option('Hidden'));
+      rerender(control(status({ state: VIEW_ONLY })));
+      return { settle, rerender };
+    };
+
+    it('keeps the pending choice, then shows the server status after a failure', async () => {
+      const { settle } = startPending();
+      expect(option('Hidden')).toHaveAttribute('aria-checked', 'true');
+
+      settle({ ok: false, status: 409, json: async () => ({ error: 'Status changed elsewhere' }) });
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Status changed elsewhere'));
+      expect(mockRefresh).toHaveBeenCalled();
+      expect(option('Show only')).toHaveAttribute('aria-checked', 'true');
+    });
+
+    it('keeps the pending choice, then shows the server status after a success', async () => {
+      const { settle, rerender } = startPending();
+      expect(option('Hidden')).toHaveAttribute('aria-checked', 'true');
+
+      settle({ ok: true, json: async () => ({ success: true }) });
+      await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
+      rerender(control(status({ state: HIDDEN })));
+      expect(option('Hidden')).toHaveAttribute('aria-checked', 'true');
+      screen.getAllByRole('radio').forEach(radio => expect(radio).toBeEnabled());
+    });
   });
 
   it('links to the advanced rules screen', () => {
@@ -295,13 +338,17 @@ describe('StorefrontStatusControl over other rules', () => {
     screen.getAllByRole('radio').forEach(radio => expect(radio).toBeDisabled());
   });
 
-  it('shows an error and does not refresh on a failed request', async () => {
-    fetchMock.mockResolvedValue({ ok: false, json: async () => ({ error: 'Boom' }) });
+  it('shows the error and refreshes on a failed request', async () => {
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 409,
+      json: async () => ({ error: 'Status changed elsewhere' }),
+    });
     renderCovering();
     fireEvent.click(screen.getByRole('button', BUTTON));
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Boom'));
-    expect(mockRefresh).not.toHaveBeenCalled();
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
+    expect(toast.error).toHaveBeenCalledWith('Status changed elsewhere');
     expect(screen.getByRole('button', BUTTON)).toBeEnabled();
   });
 

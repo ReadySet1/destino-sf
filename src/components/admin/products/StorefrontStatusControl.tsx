@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { toast } from 'sonner';
@@ -104,9 +104,15 @@ export function StorefrontStatusControl({
   const router = useRouter();
   const [override, setOverride] = useState<ManualStatus | null>(null);
   const [pending, setPending] = useState(false);
+  // Read by the effect below without making it re-run when the request ends.
+  const pendingRef = useRef(false);
 
-  // A new status object (after router.refresh) replaces any optimistic choice.
-  useEffect(() => setOverride(null), [status]);
+  // A new status object (after router.refresh) replaces any optimistic choice, except while
+  // this row's request is pending: another row's refresh must not clear it. Once the request
+  // ends, a failure clears the choice itself and a success keeps it until its own refresh lands.
+  useEffect(() => {
+    if (!pendingRef.current) setOverride(null);
+  }, [status]);
 
   const selected = override ?? STATUS_BY_STATE.get(status.state) ?? null;
   // A manual status has no reason line of its own, so this one never hides another.
@@ -118,6 +124,7 @@ export function StorefrontStatusControl({
   const choose = async (next: ManualStatus) => {
     if (disabled || next === selected) return;
     setOverride(next);
+    pendingRef.current = true;
     setPending(true);
     try {
       const response = await fetch(`/api/admin/products/${productId}/storefront-status`, {
@@ -130,18 +137,21 @@ export function StorefrontStatusControl({
         throw new Error(data?.error || 'Could not change the status');
       }
       toast.success(`${productName}: ${OPTION_LABELS[next]}`);
-      router.refresh();
     } catch (error) {
       setOverride(null);
       toast.error(error instanceof Error ? error.message : 'Could not change the status');
     } finally {
+      pendingRef.current = false;
       setPending(false);
+      // Also after a failure (e.g. a 409), so the row shows what the server holds now.
+      router.refresh();
     }
   };
 
   // Removes the manual status, so the product's other rules decide again.
   const restoreScheduledDates = async () => {
     if (disabled) return;
+    pendingRef.current = true;
     setPending(true);
     try {
       const response = await fetch(`/api/admin/products/${productId}/storefront-status`, {
@@ -152,11 +162,12 @@ export function StorefrontStatusControl({
         throw new Error(data?.error || 'Could not change the status');
       }
       toast.success(`${productName}: scheduled dates`);
-      router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not change the status');
     } finally {
+      pendingRef.current = false;
       setPending(false);
+      router.refresh();
     }
   };
 
