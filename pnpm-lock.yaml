@@ -214,8 +214,8 @@ importers:
         specifier: ^4.8.0
         version: 4.8.0(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       shippo:
-        specifier: ^2.18.0
-        version: 2.18.0
+        specifier: ^2.19.1
+        version: 2.19.1
       sonner:
         specifier: ^2.0.7
         version: 2.0.7(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -6770,8 +6770,8 @@ packages:
     resolution: {integrity: sha512-7++dFhtcx3353uBaq8DDR4NuxBetBzC7ZQOhmTQInHEd6bSrXdiEyzCvG07Z44UYdLShWUyXt5M/yhz8ekcb1A==}
     engines: {node: '>=8'}
 
-  shippo@2.18.0:
-    resolution: {integrity: sha512-cTSwKlH8IFrtuaH3X9iOPy+kG32KVegKkDmj+ICrkl+rpUPeKz4MKdSNUAQnxoP66ezIfj7Tnfv2+3hluUxh8g==}
+  shippo@2.19.1:
+    resolution: {integrity: sha512-3Ok8K9MGkx9p8Gg4yQzQnvry46flAmpkPdycnj7r6L7cX5ddH1xvZoR5TW8J5fxXnxNjZuKf6eH7INwWcI4uUg==}
 
   side-channel-list@1.0.0:
     resolution: {integrity: sha512-FCLHtRD/gnpCiCHEiJLOwdmFP+wzCmDEkc9y7NsYxeF4u7Btsn1ZuwgwJGxImImHicJArLP4R0yX4c2KCrMrTA==}
@@ -15007,8 +15007,9 @@ snapshots:
 
   shebang-regex@3.0.0: {}
 
-  shippo@2.18.0:
+  shippo@2.19.1:
     dependencies:
+      decimal.js: 10.6.0
       zod: 3.25.76
 
   side-channel-list@1.0.0:
