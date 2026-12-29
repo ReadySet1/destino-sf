@@ -194,13 +194,14 @@ interface NationwideShippingFulfillment {
 }
 
 // Export this type if needed elsewhere, but FulfillmentSchema might be better
-export type FulfillmentData = // Consider removing if FulfillmentSchema is sufficient
+export type FulfillmentData =
+  // Consider removing if FulfillmentSchema is sufficient
 
-    | PickupFulfillment
-    | DeliveryFulfillment
-    | ShippingFulfillment
-    | LocalDeliveryFulfillment
-    | NationwideShippingFulfillment;
+  | PickupFulfillment
+  | DeliveryFulfillment
+  | ShippingFulfillment
+  | LocalDeliveryFulfillment
+  | NationwideShippingFulfillment;
 
 type OrderItem = {
   // Potentially internal type for getOrderById
