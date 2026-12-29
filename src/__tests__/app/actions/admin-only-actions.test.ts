@@ -114,7 +114,6 @@ const PUBLIC_ACTIONS: Record<string, string[]> = {
     'getCateringPackageById',
     'getCateringPackages',
     'saveCateringContactInfo',
-    'saveContactInfo',
     'submitCateringInquiry',
     'validateCateringOrderWithDeliveryZone',
   ],
@@ -313,10 +312,10 @@ describe('server-only modules', () => {
     }
   );
 
-  it.each([['getOrderById', 'app/actions/orders.ts']])(
-    '%s (%s) is not a Server Action',
-    (name, file) => {
-      expect(actions).not.toContainEqual([name, file]);
-    }
-  );
+  it.each([
+    ['getOrderById', 'app/actions/orders.ts'],
+    ['saveContactInfo', 'actions/catering.ts'],
+  ])('%s (%s) is not a Server Action', (name, file) => {
+    expect(actions).not.toContainEqual([name, file]);
+  });
 });
