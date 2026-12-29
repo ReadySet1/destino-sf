@@ -5,6 +5,7 @@ import { prisma } from '@/lib/db-unified';
 import { createClient } from '@/utils/supabase/server';
 import { ensureUserProfile } from '@/middleware/profile-sync';
 import { MANUAL_RULE_NAME, MANUAL_RULE_PRIORITY } from '@/lib/availability/manual-status';
+import { RuleType } from '@/types/availability';
 
 const tx = {
   $queryRaw: jest.fn(),
@@ -14,6 +15,7 @@ const tx = {
     create: jest.fn(),
     count: jest.fn(),
     updateMany: jest.fn(),
+    findMany: jest.fn(),
   },
   product: { update: jest.fn() },
 };
@@ -83,6 +85,10 @@ beforeEach(() => {
   tx.availabilityRule.create.mockResolvedValue({ id: 'rule-new' });
   tx.availabilityRule.update.mockResolvedValue({ id: 'rule-1' });
   tx.availabilityRule.updateMany.mockResolvedValue({ count: 1 });
+  // One open-ended scheduled rule under the manual one, so DELETE has dates to go back to.
+  tx.availabilityRule.findMany.mockResolvedValue([
+    { ruleType: RuleType.DATE_RANGE, endDate: null },
+  ]);
   tx.product.update.mockResolvedValue({});
 });
 
@@ -405,6 +411,81 @@ describe('DELETE /api/admin/products/[id]/storefront-status', () => {
       const res = await callDelete();
       expect(res.status).toBe(500);
       expect(revalidatePath).not.toHaveBeenCalled();
+    });
+  });
+
+  // Without a rule that still has dates ahead, removing the manual status would hand the
+  // product to its flags and could put it on sale without the admin deciding it.
+  describe('scheduled dates under the manual status', () => {
+    const END = new Date('2026-12-31T06:00:00.000Z');
+    const DAY = 86_400_000;
+    const dateRange = (startDate: Date | null, endDate: Date | null) => ({
+      ruleType: RuleType.DATE_RANGE,
+      startDate,
+      endDate,
+    });
+
+    afterEach(() => jest.useRealTimers());
+
+    const expectRefused = async (res: Response) => {
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ success: false, reason: 'no_scheduled_dates' });
+      expect(tx.availabilityRule.updateMany).not.toHaveBeenCalled();
+      expect(revalidatePath).not.toHaveBeenCalled();
+    };
+
+    const expectRemoved = async (res: Response) => {
+      expect(res.status).toBe(200);
+      expect(tx.availabilityRule.updateMany).toHaveBeenCalledTimes(1);
+    };
+
+    it('returns 409 and keeps the manual rule when every other rule has ended', async () => {
+      jest.useFakeTimers({ now: new Date(END.getTime() + DAY), advanceTimers: true });
+      tx.availabilityRule.findMany.mockResolvedValue([dateRange(null, END)]);
+      await expectRefused(await callDelete());
+      expect(tx.availabilityRule.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            productId: PRODUCT_ID,
+            deletedAt: null,
+            enabled: true,
+            NOT: { name: MANUAL_RULE_NAME },
+          },
+        })
+      );
+    });
+
+    it('returns 409 when the product has no other enabled rule', async () => {
+      tx.availabilityRule.findMany.mockResolvedValue([]);
+      await expectRefused(await callDelete());
+    });
+
+    it('removes the manual rule when another rule is in effect', async () => {
+      jest.useFakeTimers({ now: new Date(END.getTime() - DAY), advanceTimers: true });
+      tx.availabilityRule.findMany.mockResolvedValue([
+        dateRange(new Date(END.getTime() - 2 * DAY), END),
+      ]);
+      await expectRemoved(await callDelete());
+    });
+
+    it('removes the manual rule when another rule starts in the future', async () => {
+      jest.useFakeTimers({ now: new Date(END.getTime() - 3 * DAY), advanceTimers: true });
+      tx.availabilityRule.findMany.mockResolvedValue([
+        dateRange(new Date(END.getTime() - 2 * DAY), END),
+      ]);
+      await expectRemoved(await callDelete());
+    });
+
+    it('removes the manual rule at the exact instant the other rule ends', async () => {
+      jest.useFakeTimers({ now: END, advanceTimers: true });
+      tx.availabilityRule.findMany.mockResolvedValue([dateRange(null, END)]);
+      await expectRemoved(await callDelete());
+    });
+
+    it('returns 409 one millisecond after the other rule ends', async () => {
+      jest.useFakeTimers({ now: new Date(END.getTime() + 1), advanceTimers: true });
+      tx.availabilityRule.findMany.mockResolvedValue([dateRange(null, END)]);
+      await expectRefused(await callDelete());
     });
   });
 });

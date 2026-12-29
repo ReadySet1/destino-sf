@@ -249,7 +249,9 @@ export default async function ProductsPage({ searchParams }: ProductPageProps) {
     // The manual status is in effect (a rule decides, no lock or PRIVATE first) and has
     // other rules under it
     const storefrontCoversRules =
-      storefrontStatus.reason === 'rule' && coversOtherRules(rules) && manualRuleWins(rules, now);
+      storefrontStatus.reason === 'rule' &&
+      coversOtherRules(rules, now) &&
+      manualRuleWins(rules, now);
 
     return {
       id: product.id,
