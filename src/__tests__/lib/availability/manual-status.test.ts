@@ -77,6 +77,55 @@ describe('coversOtherRules', () => {
     expect(coversOtherRules([manual(), rule(deleted)])).toBe(false);
     expect(coversOtherRules([manual(deleted), rule()])).toBe(false);
   });
+
+  // Removing the manual rule over an ended rule would leave only the flags to decide.
+  describe('scheduled dates of the other rule', () => {
+    const at = (offsetMs: number) => new Date(NOW.getTime() + offsetMs);
+
+    it('does not count another rule whose end date has passed', () => {
+      expect(coversOtherRules([manual(), rule({ endDate: at(-1) })], NOW)).toBe(false);
+    });
+
+    it('counts another rule that is in effect now', () => {
+      const current = rule({ startDate: at(-86_400_000), endDate: at(86_400_000) });
+      expect(coversOtherRules([manual(), current], NOW)).toBe(true);
+    });
+
+    it('counts another rule that starts in the future', () => {
+      const future = rule({ startDate: at(86_400_000), endDate: at(2 * 86_400_000) });
+      expect(coversOtherRules([manual(), future], NOW)).toBe(true);
+    });
+
+    // Same boundary as the engine: a date range still applies at its exact end instant.
+    it('still counts another rule at the exact instant it ends', () => {
+      expect(coversOtherRules([manual(), rule({ endDate: NOW })], NOW)).toBe(true);
+    });
+
+    it('stops counting it one millisecond after it ends', () => {
+      expect(coversOtherRules([manual(), rule({ endDate: NOW })], at(1))).toBe(false);
+    });
+
+    it('counts an ended rule only when another one still has dates ahead', () => {
+      const ended = rule({ id: 'ended', endDate: at(-1) });
+      const open = rule({ id: 'open' });
+      expect(coversOtherRules([manual(), ended, open], NOW)).toBe(true);
+    });
+
+    // The engine ignores endDate for recurring rules, so a past one does not end them.
+    it('counts a TIME_BASED rule even with a past end date', () => {
+      const recurring = rule({
+        ruleType: RuleType.TIME_BASED,
+        endDate: at(-1),
+        timeRestrictions: {
+          daysOfWeek: [1],
+          startTime: '09:00',
+          endTime: '17:00',
+          timezone: 'America/Los_Angeles',
+        },
+      });
+      expect(coversOtherRules([manual(), recurring], NOW)).toBe(true);
+    });
+  });
 });
 
 // manualRuleWins copies the resolver's order, so each case is also checked against it. The

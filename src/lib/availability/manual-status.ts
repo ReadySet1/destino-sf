@@ -4,7 +4,7 @@
  */
 
 import { AvailabilityEngine } from '@/lib/availability/engine';
-import { AvailabilityState, type AvailabilityRule } from '@/types/availability';
+import { AvailabilityState, RuleType, type AvailabilityRule } from '@/types/availability';
 
 /** Reserved name of the one manual rule per product. Shown in the advanced rules screens. */
 export const MANUAL_RULE_NAME = 'Manual status (products table)';
@@ -38,19 +38,36 @@ export const MANUAL_STATUS_MAP: Record<ManualStatus, ManualStatusEffect> = {
   hidden: { ruleState: AvailabilityState.HIDDEN, isAvailable: false },
 };
 
-type StoredRule = Pick<AvailabilityRule, 'name' | 'enabled'> & { deletedAt?: Date | null };
+// Plain strings too: Prisma returns ruleType as a string, not the RuleType enum.
+interface RuleDates {
+  ruleType?: string;
+  endDate?: Date | string | null;
+}
+
+type StoredRule = Pick<AvailabilityRule, 'name' | 'enabled'> &
+  RuleDates & { deletedAt?: Date | null };
 
 /**
- * True when the product has its manual rule and at least one other rule that is not deleted
- * and is enabled, so removing the manual rule gives the scheduled dates back.
- * Not the same test as the count in src/app/api/admin/products/[id]/storefront-status/route.ts:
- * the route also counts disabled rules, so isAvailable stays theirs if they are enabled again.
+ * True when a date range rule is past its end date, so it will never apply again.
+ * Same boundary as the engine: the rule still applies at the exact end instant. Other rule
+ * types recur and the engine ignores their endDate, so they never end here.
  */
-export function coversOtherRules(rules: StoredRule[]): boolean {
+export function hasEnded(rule: RuleDates, now: Date): boolean {
+  return rule.ruleType === RuleType.DATE_RANGE && !!rule.endDate && new Date(rule.endDate) < now;
+}
+
+/**
+ * True when the product has its manual rule and at least one other rule that is not deleted,
+ * is enabled and has not ended, so removing the manual rule gives the scheduled dates back.
+ * The DELETE in src/app/api/admin/products/[id]/storefront-status/route.ts enforces the same test.
+ * Not the same test as the POST count in that route: it also counts disabled and ended rules,
+ * so isAvailable stays theirs if they are enabled again.
+ */
+export function coversOtherRules(rules: StoredRule[], now: Date = new Date()): boolean {
   const live = rules.filter(rule => !rule.deletedAt);
   return (
     live.some(rule => rule.name === MANUAL_RULE_NAME) &&
-    live.some(rule => rule.name !== MANUAL_RULE_NAME && rule.enabled)
+    live.some(rule => rule.name !== MANUAL_RULE_NAME && rule.enabled && !hasEnded(rule, now))
   );
 }
 

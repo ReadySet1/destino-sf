@@ -4,6 +4,8 @@
  *
  * DELETE /api/admin/products/[id]/storefront-status
  * Removes that manual status, so the product's other rules and flags decide again.
+ * Refused with 409 when no other enabled rule has dates ahead: the flags alone would decide,
+ * which can put the product on sale without the admin choosing it.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -14,6 +16,7 @@ import { verifyAdminAccess } from '@/lib/auth/admin-guard';
 import { resolveStorefrontStatus } from '@/lib/availability/storefront-status';
 import { RuleType } from '@/types/availability';
 import {
+  hasEnded,
   isCateringCategory,
   MANUAL_RULE_NAME,
   MANUAL_RULE_PRIORITY,
@@ -119,6 +122,14 @@ export async function DELETE(
       // Same row lock as POST, so a concurrent save cannot recreate the rule mid-removal.
       await tx.$queryRaw`SELECT id FROM products WHERE id = ${productId}::uuid FOR UPDATE`;
 
+      // Same test as coversOtherRules, which decides whether the admin offers this action.
+      const otherRules = await tx.availabilityRule.findMany({
+        where: { productId, deletedAt: null, enabled: true, NOT: { name: MANUAL_RULE_NAME } },
+        select: { ruleType: true, endDate: true },
+      });
+      const now = new Date();
+      if (!otherRules.some(rule => !hasEnded(rule, now))) return null;
+
       // Soft delete and disable: rule queries skip rows with deletedAt, and jobs that
       // select rules by `enabled` skip it too.
       // The product flags stay as they are, so the other rules decide again.
@@ -128,6 +139,17 @@ export async function DELETE(
       });
       return count;
     });
+
+    if (removed === null) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'No scheduled dates to go back to',
+          reason: 'no_scheduled_dates',
+        },
+        { status: 409 }
+      );
+    }
 
     revalidateProductPaths(product);
 
