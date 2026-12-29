@@ -180,8 +180,21 @@ jobs:
             $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
             $(printf '${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@sha256:%s ' *)
 
+      # The registry can answer "not found" for a tag pushed a moment ago. Retry, so a
+      # slow registry does not fail the job and skip the redeploy below.
       - name: Inspect image
-        run: docker buildx imagetools inspect ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.version }}
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.version }}
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            if docker buildx imagetools inspect "$IMAGE"; then
+              exit 0
+            fi
+            echo "Image not readable yet (attempt $attempt of 6)."
+            if [ "$attempt" -lt 6 ]; then sleep 10; fi
+          done
+          echo "::error::$IMAGE is still not readable after 6 attempts."
+          exit 1
 
       # Close the push -> live loop: tell Dokploy to pull + redeploy.
       # development -> dev mirror, main -> prod app. Self-skips if unset.
