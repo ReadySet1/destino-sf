@@ -181,6 +181,9 @@ jobs:
 
       # ✅ Checklist Item 8: Build Verification
       - name: ✅ Build Verification - Production Build
+        env:
+          # next build exceeds the default ~2 GB V8 heap; test-suite.yml uses the same value.
+          NODE_OPTIONS: '--max-old-space-size=4096'
         run: pnpm build
 
       # ✅ Checklist Item 9: Database Migrations (validation only)
