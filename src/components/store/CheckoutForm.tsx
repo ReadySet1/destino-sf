@@ -1383,7 +1383,10 @@ export function CheckoutForm({ initialUserData }: CheckoutFormProps) {
       {showGuestPendingNotice && (
         <Alert className="mb-6 relative z-10 bg-orange-50/90 border-orange-300" role="status">
           <AlertDescription className="text-orange-800">
-            <p>You may already have a pending order. Check your email or sign in to see it.</p>
+            <p>
+              You may already have a pending order with these items. If you did not finish it, you
+              can place a new one.
+            </p>
             <div className="mt-3 flex flex-wrap gap-2">
               <Button type="button" variant="outline" onClick={handleCreateNew}>
                 Create New Order

@@ -126,7 +126,7 @@ describe('CheckoutForm cash pickup', () => {
 
     expect(
       await screen.findByText(
-        'You may already have a pending order. Check your email or sign in to see it.'
+        'You may already have a pending order with these items. If you did not finish it, you can place a new one.'
       )
     ).toBeInTheDocument();
     expect(screen.queryByText('Pending Order Found')).not.toBeInTheDocument();
