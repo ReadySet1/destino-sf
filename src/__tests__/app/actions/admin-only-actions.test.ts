@@ -114,7 +114,6 @@ const PUBLIC_ACTIONS: Record<string, string[]> = {
     'getCateringPackageById',
     'getCateringPackages',
     'saveCateringContactInfo',
-    'saveContactInfo',
     'submitCateringInquiry',
     'validateCateringOrderWithDeliveryZone',
   ],
@@ -130,18 +129,15 @@ const PUBLIC_ACTIONS: Record<string, string[]> = {
     'signOutAction',
     'signUpAction',
   ],
-  'app/actions/createManualOrder.ts': ['updateOrderWithManualPayment'],
   'app/actions/duplicate-prevention.ts': ['checkForDuplicateOrders'],
   'app/actions/orders.ts': [
     'createManualPaymentOrder',
     'createOrder',
     'createOrderAndGenerateCheckoutUrl',
-    'getOrderById',
     'validateOrderMinimumsServer',
   ],
   'app/actions/shipping.ts': ['getShippingRates', 'trackShipment'],
   'app/prisma-demo/actions.ts': ['testPrismaServerAction'],
-  'lib/profile-sync.ts': ['syncCustomerToProfile', 'syncPhoneToProfile'],
   'utils/server/serialize-server-data.ts': ['preparePrismaData', 'serializeServerData'],
 };
 
@@ -305,5 +301,21 @@ describe('label purchase from checkout and webhooks', () => {
     expect(mockEffects).toContain('label.acquire');
     expect(mockGetUser).not.toHaveBeenCalled();
     expect(actions.map(([, file]) => file)).not.toContain('app/actions/labels.ts');
+  });
+});
+
+describe('server-only modules', () => {
+  it.each(['lib/profile-sync.ts', 'app/actions/createManualOrder.ts'])(
+    '%s exports no Server Actions',
+    file => {
+      expect(actions.map(([, actionFile]) => actionFile)).not.toContain(file);
+    }
+  );
+
+  it.each([
+    ['getOrderById', 'app/actions/orders.ts'],
+    ['saveContactInfo', 'actions/catering.ts'],
+  ])('%s (%s) is not a Server Action', (name, file) => {
+    expect(actions).not.toContainEqual([name, file]);
   });
 });
