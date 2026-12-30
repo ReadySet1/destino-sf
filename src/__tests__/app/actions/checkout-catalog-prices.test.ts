@@ -37,14 +37,32 @@ const PLATTER = '22222222-2222-4222-8222-222222222222';
 const ALFAJORES = '33333333-3333-4333-8333-333333333333';
 const SIX_PACK = '44444444-4444-4444-8444-444444444444';
 
+const onSale = {
+  active: true,
+  isArchived: false,
+  visibility: 'PUBLIC',
+  itemState: 'ACTIVE',
+  isAvailable: true,
+  isPreorder: false,
+  availabilityRules: [] as unknown[],
+};
+
 const catalog = [
-  { id: EMPANADAS, name: 'Empanadas', price: 12.99, category: { name: 'EMPANADAS' }, variants: [] },
+  {
+    id: EMPANADAS,
+    name: 'Empanadas',
+    price: 12.99,
+    category: { name: 'EMPANADAS' },
+    variants: [],
+    ...onSale,
+  },
   {
     id: PLATTER,
     name: 'Appetizer Platter',
     price: 40,
     category: { name: 'CATERING- APPETIZERS' },
     variants: [],
+    ...onSale,
   },
   {
     id: ALFAJORES,
@@ -52,8 +70,23 @@ const catalog = [
     price: 15,
     category: { name: 'ALFAJORES' },
     variants: [{ id: SIX_PACK, price: 18.5 }],
+    ...onSale,
   },
 ];
+
+// The owner's "show only" status: the product page shows it but cannot add it to the cart.
+const viewOnlyRule = {
+  id: 'manual-rule',
+  name: 'Manual status (products table)',
+  enabled: true,
+  priority: 1000,
+  ruleType: 'custom',
+  state: 'view_only',
+  startDate: null,
+  endDate: null,
+  seasonalConfig: null,
+  timeRestrictions: null,
+};
 
 const customerInfo = {
   name: 'Test Customer',
@@ -207,5 +240,44 @@ describe('checkout charges the catalog price', () => {
     const logged = JSON.stringify((console.warn as jest.Mock).mock.calls[0]);
     expect(logged).toContain(EMPANADAS);
     expect(logged).not.toMatch(/12\.99|"10"|\b10\b|customer@example\.com|Test Customer/);
+  });
+
+  describe('only products that can be bought now', () => {
+    const showOnly = { availabilityRules: [{ ...viewOnlyRule, productId: EMPANADAS }] };
+
+    beforeEach(() => {
+      prisma.product.findMany.mockImplementation(async ({ where }) =>
+        where.category
+          ? []
+          : catalog
+              .map(product => (product.id === EMPANADAS ? { ...product, ...showOnly } : product))
+              .filter(product => where.id.in.includes(product.id))
+      );
+    });
+
+    it('the customer is told which items cannot be ordered', async () => {
+      const result = await cashOrder([
+        { id: ALFAJORES, name: 'Alfajores', price: 15, quantity: 1 },
+        { id: EMPANADAS, name: 'Old cart name', price: 12.99, quantity: 2 },
+      ]);
+
+      expect(result).toMatchObject({
+        success: false,
+        error:
+          'Some items in your cart can no longer be ordered: Empanadas. Please remove them and try again.',
+      });
+    });
+
+    it('card and cash both refuse, with no order row and no Square call', async () => {
+      const cart = [{ id: EMPANADAS, name: 'Empanadas', price: 12.99, quantity: 1 }];
+
+      const card = await cardOrder(cart);
+      const cash = await cashOrder(cart);
+
+      expect(card.success).toBe(false);
+      expect(cash.success).toBe(false);
+      expect(prisma.order.create).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
   });
 });

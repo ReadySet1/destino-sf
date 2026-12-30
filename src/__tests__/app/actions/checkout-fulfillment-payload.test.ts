@@ -70,6 +70,8 @@ describe('checkout fulfillment sent to Square', () => {
         price: 15,
         category: { name: 'ALFAJORES' },
         variants: [],
+        isAvailable: true,
+        availabilityRules: [],
       },
     ]);
     prisma.order.create.mockResolvedValue({ id: 'order-1' });

@@ -22,8 +22,8 @@ import { getTaxRate, isStoreOpen } from '@/lib/store-settings'; // Import store 
 import { calculateTaxForItems } from '@/utils/tax-exemption'; // Import tax exemption utilities
 import {
   resolveCatalogCart,
-  type CatalogCartFailure,
   type CatalogCartLine,
+  type CatalogCartResult,
 } from '@/lib/orders/catalog-cart';
 // Square REST API types (snake_case — matches raw API payloads, not SDK camelCase types)
 interface SquareLineItem {
@@ -243,8 +243,11 @@ const mapCountryCode = (code: string | undefined): string | undefined => {
 const STALE_CART_MESSAGE =
   'Some items in your cart are no longer available. Please refresh the page and remove them from your cart, then try again.';
 
-function catalogCartError(reason: CatalogCartFailure): string {
-  return reason === 'quantity'
+function catalogCartError(failure: Exclude<CatalogCartResult, { ok: true }>): string {
+  if (failure.reason === 'unavailable') {
+    return `Some items in your cart can no longer be ordered: ${failure.names.join(', ')}. Please remove them and try again.`;
+  }
+  return failure.reason === 'quantity'
     ? 'Item quantities must be whole numbers. Please update your cart and try again.'
     : STALE_CART_MESSAGE;
 }
@@ -579,7 +582,9 @@ export async function createOrderAndGenerateCheckoutUrl(formData: {
 
   // Prices come from the catalog. The lookup also refuses products that no longer exist, which
   // prisma.order.create would reject with a P2003 FK violation on order_items_productId_fkey.
-  const catalogCart = await resolveCatalogCart(items);
+  // One clock for the whole order: every item is judged at the same instant.
+  const now = new Date();
+  const catalogCart = await resolveCatalogCart(items, now);
   if (!catalogCart.ok) {
     console.error('[Checkout] Cart does not match the catalog', {
       reason: catalogCart.reason,
@@ -589,7 +594,7 @@ export async function createOrderAndGenerateCheckoutUrl(formData: {
     });
     return {
       success: false,
-      error: catalogCartError(catalogCart.reason),
+      error: catalogCartError(catalogCart),
       checkoutUrl: null,
       orderId: null,
     };
@@ -1236,7 +1241,9 @@ export async function createManualPaymentOrder(formData: {
   }
 
   // Prices come from the catalog; see the same lookup in createOrderAndGenerateCheckoutUrl.
-  const catalogCart = await resolveCatalogCart(items);
+  // One clock for the whole order: every item is judged at the same instant.
+  const now = new Date();
+  const catalogCart = await resolveCatalogCart(items, now);
   if (!catalogCart.ok) {
     console.error('[Checkout] Cart does not match the catalog (manual payment)', {
       reason: catalogCart.reason,
@@ -1245,7 +1252,7 @@ export async function createManualPaymentOrder(formData: {
     });
     return {
       success: false,
-      error: catalogCartError(catalogCart.reason),
+      error: catalogCartError(catalogCart),
       checkoutUrl: null,
       orderId: null,
     };

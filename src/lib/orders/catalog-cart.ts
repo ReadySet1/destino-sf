@@ -8,6 +8,9 @@
 
 import Decimal from 'decimal.js';
 import { prisma } from '@/lib/db';
+import { isCateringCategory } from '@/lib/availability/manual-status';
+import { resolveStorefrontStatus } from '@/lib/availability/storefront-status';
+import type { AvailabilityRule } from '@/types/availability';
 
 export interface CatalogCartItem {
   id: string;
@@ -30,7 +33,33 @@ export type CatalogCartFailure = 'quantity' | 'missing' | 'variant';
 
 export type CatalogCartResult =
   | { ok: true; lines: CatalogCartLine[] }
-  | { ok: false; reason: CatalogCartFailure; productIds: string[] };
+  | { ok: false; reason: CatalogCartFailure; productIds: string[] }
+  | { ok: false; reason: 'unavailable'; productIds: string[]; names: string[] };
+
+interface CatalogAvailability {
+  active: boolean;
+  isArchived: boolean;
+  visibility: string | null;
+  itemState: string | null;
+  isAvailable: boolean;
+  isPreorder: boolean;
+  category: { name: string } | null;
+  availabilityRules: unknown[];
+}
+
+/**
+ * Same answer the store gives. Regular products go through the resolver the product page
+ * reaches (canAddToCart in src/lib/availability/utils.ts); catering pages only check that the
+ * product is active and not archived, so catering products get that check here too.
+ */
+function canBeBoughtNow(product: CatalogAvailability, now: Date): boolean {
+  if (product.category && isCateringCategory(product.category.name)) {
+    return product.active && !product.isArchived;
+  }
+  // Prisma returns ruleType and state as plain strings; the resolver normalizes them.
+  const rules = product.availabilityRules as AvailabilityRule[];
+  return resolveStorefrontStatus(product, rules, now).purchasable;
+}
 
 type PriceValue = { toString(): string } | number | string;
 
@@ -54,7 +83,10 @@ function failure(reason: CatalogCartFailure, items: CatalogCartItem[]): CatalogC
 
 const isWholeQuantity = (quantity: number) => Number.isSafeInteger(quantity) && quantity >= 1;
 
-export async function resolveCatalogCart(items: CatalogCartItem[]): Promise<CatalogCartResult> {
+export async function resolveCatalogCart(
+  items: CatalogCartItem[],
+  now: Date = new Date()
+): Promise<CatalogCartResult> {
   const badQuantity = items.filter(item => !isWholeQuantity(item.quantity));
   if (badQuantity.length > 0) return failure('quantity', badQuantity);
 
@@ -67,6 +99,29 @@ export async function resolveCatalogCart(items: CatalogCartItem[]): Promise<Cata
       price: true,
       category: { select: { name: true } },
       variants: { select: { id: true, price: true } },
+      active: true,
+      isArchived: true,
+      visibility: true,
+      itemState: true,
+      isAvailable: true,
+      isPreorder: true,
+      // Same filter and order as AvailabilityQueries.getProductRules: ties go to the oldest rule.
+      availabilityRules: {
+        where: { deletedAt: null },
+        orderBy: [{ priority: 'desc' }, { createdAt: 'asc' }],
+        select: {
+          id: true,
+          productId: true,
+          enabled: true,
+          priority: true,
+          ruleType: true,
+          state: true,
+          startDate: true,
+          endDate: true,
+          seasonalConfig: true,
+          timeRestrictions: true,
+        },
+      },
     },
   });
   const productMap = new Map(products.map(product => [product.id, product]));
@@ -81,6 +136,18 @@ export async function resolveCatalogCart(items: CatalogCartItem[]): Promise<Cata
       !productMap.get(item.id)!.variants.some(variant => variant.id === item.variantId)
   );
   if (foreignVariant.length > 0) return failure('variant', foreignVariant);
+
+  const unavailable = products.filter(
+    product => productIds.includes(product.id) && !canBeBoughtNow(product, now)
+  );
+  if (unavailable.length > 0) {
+    return {
+      ok: false,
+      reason: 'unavailable',
+      productIds: unavailable.map(product => product.id),
+      names: unavailable.map(product => product.name),
+    };
+  }
 
   const lines = items.map(item => {
     const product = productMap.get(item.id)!;
