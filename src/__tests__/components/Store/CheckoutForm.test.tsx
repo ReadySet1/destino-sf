@@ -46,10 +46,6 @@ jest.mock('@/app/actions', () => ({
   getShippingRates: jest.fn(),
 }));
 
-jest.mock('@/app/actions/createManualOrder', () => ({
-  updateOrderWithManualPayment: jest.fn(),
-}));
-
 jest.mock('next/navigation', () => ({
   useRouter: () => ({
     push: jest.fn(),

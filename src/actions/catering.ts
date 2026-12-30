@@ -9,6 +9,7 @@ import {
 } from '@/lib/db-unified';
 import { isBuildTime, safeBuildTimeOperation } from '@/lib/build-time-utils';
 import { syncCustomerToProfile } from '@/lib/profile-sync';
+import { getCurrentUser } from '@/lib/auth';
 import { verifyAdminAccess } from '@/lib/auth/admin-guard';
 import {
   type CateringPackage,
@@ -17,11 +18,7 @@ import {
   DeliveryZone,
   type DeliveryAddress,
 } from '@/types/catering';
-import {
-  determineDeliveryZone,
-  getZoneConfig,
-  validateMinimumPurchase,
-} from '@/lib/delivery-zones';
+import { findDeliveryZone, getZoneConfig, validateMinimumPurchase } from '@/lib/delivery-zones';
 import { revalidatePath } from 'next/cache';
 import { randomUUID } from 'crypto';
 import { PaymentMethod, CateringStatus, PaymentStatus } from '@prisma/client';
@@ -354,9 +351,11 @@ export async function submitCateringInquiry(data: {
 }
 
 /**
- * Save contact information for catering orders with improved delivery address handling
+ * Save contact information for catering orders with improved delivery address handling.
+ * Called only from createCateringOrderAndProcessPayment, which sets the customer and the
+ * delivery fee on the server.
  */
-export async function saveContactInfo(data: {
+async function saveContactInfo(data: {
   name: string;
   email: string;
   phone: string;
@@ -588,10 +587,66 @@ export async function saveContactInfo(data: {
 }
 
 /**
+ * The signed-in customer's profile id, or null for a guest. A signed-in user without a
+ * profile row is a guest, as is a session or profile lookup that fails: the order is never
+ * blocked here.
+ */
+async function getSessionCustomerId(): Promise<string | null> {
+  try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return null;
+    }
+
+    const profile = await db.profile.findUnique({
+      where: { id: user.id },
+      select: { id: true },
+    });
+    return profile?.id ?? null;
+  } catch (error) {
+    console.error('[CATERING] Could not read the customer, placing the order as a guest:', error);
+    return null;
+  }
+}
+
+/**
+ * Delivery zone and fee from the same validator the checkout page uses. Below the minimum keeps
+ * the zone fee, and an address with no zone is saved as UNKNOWN with no fee. When the zones
+ * cannot be checked at all the caller gets `lookupFailed` and places no order, so a database
+ * error never turns into free delivery. Pickup orders have no zone and no fee.
+ */
+async function getDeliveryCharge(
+  address: DeliveryAddress | undefined,
+  subtotal: number
+): Promise<{ deliveryZone?: string; deliveryFee?: number; lookupFailed?: boolean }> {
+  if (!address) {
+    return {};
+  }
+
+  const validation = await validateCateringOrderWithDeliveryZone(
+    { city: address.city, postalCode: address.postalCode },
+    subtotal
+  );
+
+  if (validation.lookupFailed) {
+    return { lookupFailed: true };
+  }
+
+  if (!validation.deliveryZone) {
+    console.warn(
+      `[CATERING] No delivery zone for postal code ${address.postalCode}, saving UNKNOWN with no fee`
+    );
+    return { deliveryZone: 'UNKNOWN', deliveryFee: 0 };
+  }
+
+  return { deliveryZone: validation.deliveryZone, deliveryFee: validation.deliveryFee ?? 0 };
+}
+
+/**
  * Create catering order and process payment with Square integration
  * Now with idempotency protection and atomic operations
  */
-export async function createCateringOrderAndProcessPayment(data: {
+export async function createCateringOrderAndProcessPayment(input: {
   name: string;
   email: string;
   phone: string;
@@ -600,12 +655,9 @@ export async function createCateringOrderAndProcessPayment(data: {
   packageType: string;
   specialRequests?: string;
   deliveryAddress?: DeliveryAddress; // Updated to DeliveryAddress object
-  deliveryZone?: string;
-  deliveryFee?: number;
   totalAmount: number;
   paymentMethod: PaymentMethod;
   packageId?: string;
-  customerId?: string | null;
   items?: Array<{
     itemType: string;
     itemId?: string | null;
@@ -620,10 +672,10 @@ export async function createCateringOrderAndProcessPayment(data: {
 }): Promise<{ success: boolean; error?: string; orderId?: string; checkoutUrl?: string }> {
   try {
     console.log('🔍 [CATERING-ACTION-DEBUG] Received order data:', {
-      name: data.name,
-      email: data.email,
-      phone: data.phone,
-      paymentMethod: data.paymentMethod,
+      name: input.name,
+      email: input.email,
+      phone: input.phone,
+      paymentMethod: input.paymentMethod,
     });
 
     // Check if store is open
@@ -634,6 +686,24 @@ export async function createCateringOrderAndProcessPayment(data: {
         error: 'Store is currently closed. Please check our hours or try again later.',
       };
     }
+
+    // The customer comes from the session and the delivery fee from the delivery zones.
+    // These override anything the browser sent, and everything below reads `data`.
+    const customerId = await getSessionCustomerId();
+    const inputSubtotal = input.items?.reduce((sum, item) => sum + item.totalPrice, 0) || 0;
+    const deliveryCharge = await getDeliveryCharge(input.deliveryAddress, inputSubtotal);
+    if (deliveryCharge.lookupFailed) {
+      return {
+        success: false,
+        error: 'We could not check your delivery address. Please try again in a moment.',
+      };
+    }
+    const data = {
+      ...input,
+      customerId,
+      deliveryZone: deliveryCharge.deliveryZone,
+      deliveryFee: deliveryCharge.deliveryFee,
+    };
 
     // Generate idempotency key if not provided (based on user, items hash, and timestamp)
     const idempotencyKey = data.idempotencyKey || generateIdempotencyKey(data);
@@ -1321,12 +1391,14 @@ export async function validateCateringOrderWithDeliveryZone(
   deliveryZone?: DeliveryZone;
   deliveryFee?: number;
   minimumPurchase?: number;
+  /** True when the zones could not be checked, as opposed to no zone covering the address. */
+  lookupFailed?: boolean;
 }> {
   try {
     // Zones live in `catering_delivery_zones` (admin-editable). The rows store
     // the identifier lowercase (`east_bay`); normalize to the enum so callers
     // and persisted orders always see `EAST_BAY`.
-    const resolved = await determineDeliveryZone(address.postalCode, address.city);
+    const resolved = await findDeliveryZone(address.postalCode, address.city);
 
     if (!resolved) {
       return {
@@ -1342,6 +1414,7 @@ export async function validateCateringOrderWithDeliveryZone(
       return {
         success: false,
         error: 'Delivery zone configuration not found',
+        lookupFailed: true,
       };
     }
 
@@ -1368,6 +1441,7 @@ export async function validateCateringOrderWithDeliveryZone(
     return {
       success: false,
       error: 'Failed to validate delivery zone',
+      lookupFailed: true,
     };
   }
 }

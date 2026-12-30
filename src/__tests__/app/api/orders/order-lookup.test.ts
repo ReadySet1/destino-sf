@@ -17,7 +17,7 @@ jest.mock('@prisma/client', () => ({ UserRole: { ADMIN: 'ADMIN', CUSTOMER: 'CUST
 jest.mock('@/middleware/profile-sync', () => ({
   ensureUserProfile: (...args: unknown[]) => mockEnsureUserProfile(...args),
 }));
-jest.mock('@/app/actions', () => ({
+jest.mock('@/lib/order-lookup', () => ({
   getOrderById: (...args: unknown[]) => mockGetOrderById(...args),
 }));
 jest.mock('@/utils/logger', () => ({

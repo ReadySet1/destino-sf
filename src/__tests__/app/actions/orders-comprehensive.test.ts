@@ -3,7 +3,6 @@ import {
   validateOrderMinimumsServer,
   createManualPaymentOrder,
   updateOrderPayment,
-  getOrderById,
 } from '@/app/actions/orders';
 import { prismaMock } from '@/__tests__/setup/prisma';
 import { PaymentMethod, OrderStatus } from '@/types/order';
@@ -541,69 +540,6 @@ describe('Orders Actions - Comprehensive Coverage', () => {
       await expect(updateOrderPayment('order-123', 'square-order-123')).rejects.toThrow(
         'Update failed'
       );
-    });
-  });
-
-  describe.skip('getOrderById', () => {
-    const mockOrderWithItems = {
-      ...mockCreatedOrder,
-      items: [
-        {
-          id: 'item-1',
-          productId: 'product-1',
-          quantity: 2,
-          price: 25.0,
-          product: { name: 'Dulce de Leche Alfajores' },
-          variant: { name: '6-pack' },
-        },
-      ],
-    };
-
-    test('should retrieve order successfully', async () => {
-      (mockPrisma.order.findUnique as jest.Mock).mockResolvedValue(mockOrderWithItems as any);
-
-      const result = await getOrderById('order-123');
-
-      expect(mockPrisma.order.findUnique).toHaveBeenCalledWith({
-        where: { id: 'order-123' },
-        include: {
-          items: {
-            include: {
-              product: { select: { name: true } },
-              variant: { select: { name: true } },
-            },
-          },
-        },
-      });
-      expect(result).toEqual(mockOrderWithItems);
-    });
-
-    test('should handle order not found', async () => {
-      mockPrisma.order.findUnique.mockResolvedValue(null);
-
-      const result = await getOrderById('nonexistent-order');
-
-      expect(result).toBeNull();
-    });
-
-    test('should handle database query errors', async () => {
-      mockPrisma.order.findUnique.mockRejectedValue(new Error('Database error'));
-
-      await expect(getOrderById('order-123')).rejects.toThrow('Database error');
-    });
-
-    test('should handle invalid fulfillment data in notes', async () => {
-      const orderWithInvalidNotes = {
-        ...mockOrderWithItems,
-        notes: 'invalid-json',
-      };
-
-      (mockPrisma.order.findUnique as jest.Mock).mockResolvedValue(orderWithInvalidNotes as any);
-
-      const result = await getOrderById('order-123');
-
-      expect(result).toEqual(orderWithInvalidNotes);
-      // Should not throw error, should continue processing
     });
   });
 

@@ -1,6 +1,9 @@
 'use server';
 
-import { handleDuplicateOrderPrevention } from '@/lib/duplicate-order-prevention';
+import {
+  checkForDuplicateOrder,
+  handleDuplicateOrderPrevention,
+} from '@/lib/duplicate-order-prevention';
 import { CartItem } from '@/types/cart';
 import { createClient } from '@/utils/supabase/server';
 
@@ -19,9 +22,13 @@ export interface DuplicateCheckResult {
 }
 
 /**
- * Server action to check for duplicate orders before checkout
+ * Server action to check for duplicate orders before checkout.
+ *
+ * Signed in: checked by the session's user and email; the order details are returned.
+ * Guest: only says whether a pending order may exist for that email, with no details, and
+ * changes nothing.
  * @param cartItems - Items in the current cart
- * @param email - Customer email (for logged out users)
+ * @param email - Customer email, used only for guests
  */
 export async function checkForDuplicateOrders(
   cartItems: CartItem[],
@@ -34,24 +41,28 @@ export async function checkForDuplicateOrders(
       data: { user },
     } = await supabase.auth.getUser();
 
-    if (!user && !email) {
+    if (user) {
+      const duplicateCheck = await handleDuplicateOrderPrevention(user.id, cartItems, user.email);
+
+      return {
+        success: true,
+        hasDuplicate: duplicateCheck.hasPendingOrder,
+        existingOrder: duplicateCheck.existingOrder,
+      };
+    }
+
+    if (!email) {
       return {
         success: true,
         hasDuplicate: false,
       };
     }
 
-    // Check for duplicate orders
-    const duplicateCheck = await handleDuplicateOrderPrevention(
-      user?.id || null,
-      cartItems,
-      email || user?.email
-    );
+    const guestCheck = await checkForDuplicateOrder(null, cartItems, email);
 
     return {
       success: true,
-      hasDuplicate: duplicateCheck.hasPendingOrder,
-      existingOrder: duplicateCheck.existingOrder,
+      hasDuplicate: guestCheck.hasPendingOrder,
     };
   } catch (error) {
     console.error('Error checking for duplicate orders:', error);

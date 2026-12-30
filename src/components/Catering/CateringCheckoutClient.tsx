@@ -679,9 +679,6 @@ export function CateringCheckoutClient({
         };
       });
 
-      // If we have a user ID, include it, otherwise it's a guest checkout
-      const customerId = userData?.id || null;
-
       // Format event date as string in full ISO format
       const formattedEventDate = customerInfo.eventDate.toISOString();
 
@@ -713,12 +710,9 @@ export function CateringCheckoutClient({
               deliveryDate: format(pickupDate, 'yyyy-MM-dd'),
               deliveryTime: pickupTime,
             },
-            deliveryZone: deliveryValidation?.deliveryZone || 'UNKNOWN',
-            deliveryFee: deliveryValidation?.deliveryFee || 0,
           }),
           totalAmount: calculateTotal(),
           paymentMethod: paymentMethod,
-          customerId: customerId, // Pass the user ID to associate the order with the logged-in user
           items: formattedItems, // Pass the catering order items
           idempotencyKey: idempotencyKey, // Add idempotency protection
         });

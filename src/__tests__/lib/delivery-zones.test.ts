@@ -11,7 +11,9 @@ jest.mock('@/lib/db', () => ({
 
 import {
   clearDeliveryZonesCache,
+  DeliveryZoneLookupError,
   determineDeliveryZone,
+  findDeliveryZone,
   getActiveDeliveryZones,
   getZoneConfig,
   validateMinimumPurchase,
@@ -85,7 +87,10 @@ describe('delivery-zones (DB-backed)', () => {
       const err = jest.spyOn(console, 'error').mockImplementation(() => {});
       findMany.mockResolvedValue([]);
       await expect(determineDeliveryZone('94612', 'Oakland')).resolves.toBeNull();
-      expect(err).toHaveBeenCalledWith(expect.stringContaining('no active rows'));
+      expect(err).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ message: expect.stringContaining('no active rows') })
+      );
       err.mockRestore();
     });
 
@@ -97,6 +102,25 @@ describe('delivery-zones (DB-backed)', () => {
     it('returns null instead of throwing when the DB is down', async () => {
       findMany.mockRejectedValue(new Error('connection refused'));
       await expect(determineDeliveryZone('94612', 'Oakland')).resolves.toBeNull();
+    });
+  });
+
+  describe('findDeliveryZone', () => {
+    it('matches like determineDeliveryZone', async () => {
+      await expect(findDeliveryZone('94612', 'Somewhere')).resolves.toBe('east_bay');
+      await expect(findDeliveryZone('95814', 'Sacramento')).resolves.toBeNull();
+    });
+
+    it('throws when the DB is down, so a failed lookup is not read as no zone', async () => {
+      findMany.mockRejectedValue(new Error('connection refused'));
+      await expect(findDeliveryZone('94612', 'Oakland')).rejects.toBeInstanceOf(
+        DeliveryZoneLookupError
+      );
+    });
+
+    it('throws when the zones table has no active rows', async () => {
+      findMany.mockResolvedValue([]);
+      await expect(findDeliveryZone('94612', 'Oakland')).rejects.toThrow('no active rows');
     });
   });
 
