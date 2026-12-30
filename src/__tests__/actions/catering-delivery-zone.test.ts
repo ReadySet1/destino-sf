@@ -7,22 +7,18 @@
  */
 
 jest.mock('@/lib/delivery-zones', () => ({
-  determineDeliveryZone: jest.fn(),
+  findDeliveryZone: jest.fn(),
   getZoneConfig: jest.fn(),
   validateMinimumPurchase: jest.fn(),
 }));
 
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }));
 
-import {
-  determineDeliveryZone,
-  getZoneConfig,
-  validateMinimumPurchase,
-} from '@/lib/delivery-zones';
+import { findDeliveryZone, getZoneConfig, validateMinimumPurchase } from '@/lib/delivery-zones';
 import { validateCateringOrderWithDeliveryZone } from '@/actions/catering';
 import { DeliveryZone } from '@/types/catering';
 
-const mockDetermine = determineDeliveryZone as jest.MockedFunction<typeof determineDeliveryZone>;
+const mockDetermine = findDeliveryZone as jest.MockedFunction<typeof findDeliveryZone>;
 const mockZoneConfig = getZoneConfig as jest.MockedFunction<typeof getZoneConfig>;
 const mockValidateMin = validateMinimumPurchase as jest.MockedFunction<
   typeof validateMinimumPurchase
@@ -165,7 +161,11 @@ describe('validateCateringOrderWithDeliveryZone', () => {
       500
     );
 
-    expect(result).toEqual({ success: false, error: 'Failed to validate delivery zone' });
+    expect(result).toEqual({
+      success: false,
+      error: 'Failed to validate delivery zone',
+      lookupFailed: true,
+    });
   });
 
   it('fails closed when the zone config row is missing', async () => {
@@ -180,6 +180,7 @@ describe('validateCateringOrderWithDeliveryZone', () => {
     expect(result).toEqual({
       success: false,
       error: 'Delivery zone configuration not found',
+      lookupFailed: true,
     });
   });
 });

@@ -65,9 +65,38 @@ export async function getActiveDeliveryZones(): Promise<ZoneMinimumConfig[]> {
 }
 
 /**
- * Determine delivery zone from postal code and city
+ * Thrown when the zones cannot be read, or when there is no active zone to match against.
+ * It means "we could not check this address", which is different from "no zone covers it".
+ */
+export class DeliveryZoneLookupError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = 'DeliveryZoneLookupError';
+  }
+}
+
+/**
+ * Determine delivery zone from postal code and city. Returns null when no zone covers the
+ * address, and also when the lookup itself fails. Callers that must tell those two apart use
+ * `findDeliveryZone`.
  */
 export async function determineDeliveryZone(
+  postalCode: string,
+  city?: string
+): Promise<DeliveryZone | null> {
+  try {
+    return await findDeliveryZone(postalCode, city);
+  } catch (error) {
+    console.error('Error determining delivery zone:', error);
+    return null;
+  }
+}
+
+/**
+ * Same match as `determineDeliveryZone`, but a failed lookup throws `DeliveryZoneLookupError`
+ * instead of looking like an address outside every zone.
+ */
+export async function findDeliveryZone(
   postalCode: string,
   city?: string
 ): Promise<DeliveryZone | null> {
@@ -77,41 +106,40 @@ export async function determineDeliveryZone(
   const zip = postalCode.replace(/\D/g, '').slice(0, 5);
   const cityKey = city?.trim().toLowerCase() || '';
 
+  let zones;
   try {
-    const zones = await prisma.cateringDeliveryZone.findMany({
+    zones = await prisma.cateringDeliveryZone.findMany({
       where: {
         active: true,
       },
     });
-
-    if (zones.length === 0) {
-      console.error('determineDeliveryZone: catering_delivery_zones has no active rows');
-      return null;
-    }
-
-    // Find zone that matches postal code
-    const postalMatch = zip ? zones.find(zone => zone.postalCodes.includes(zip)) : undefined;
-
-    if (postalMatch) {
-      return postalMatch.zone as DeliveryZone;
-    }
-
-    // Find zone that matches city (case-insensitive)
-    if (cityKey) {
-      const cityMatch = zones.find(zone =>
-        zone.cities.some(zoneCity => zoneCity.trim().toLowerCase() === cityKey)
-      );
-
-      if (cityMatch) {
-        return cityMatch.zone as DeliveryZone;
-      }
-    }
-
-    return null;
   } catch (error) {
-    console.error('Error determining delivery zone:', error);
-    return null;
+    throw new DeliveryZoneLookupError('Could not read catering_delivery_zones', { cause: error });
   }
+
+  if (zones.length === 0) {
+    throw new DeliveryZoneLookupError('catering_delivery_zones has no active rows');
+  }
+
+  // Find zone that matches postal code
+  const postalMatch = zip ? zones.find(zone => zone.postalCodes.includes(zip)) : undefined;
+
+  if (postalMatch) {
+    return postalMatch.zone as DeliveryZone;
+  }
+
+  // Find zone that matches city (case-insensitive)
+  if (cityKey) {
+    const cityMatch = zones.find(zone =>
+      zone.cities.some(zoneCity => zoneCity.trim().toLowerCase() === cityKey)
+    );
+
+    if (cityMatch) {
+      return cityMatch.zone as DeliveryZone;
+    }
+  }
+
+  return null;
 }
 
 /**

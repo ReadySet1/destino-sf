@@ -1,5 +1,3 @@
-'use server';
-
 import { prisma, withRetry } from '@/lib/db-unified';
 import { logger } from '@/utils/logger';
 

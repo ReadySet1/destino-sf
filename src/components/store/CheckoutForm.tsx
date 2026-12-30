@@ -263,6 +263,8 @@ export function CheckoutForm({ initialUserData }: CheckoutFormProps) {
     hasPendingOrder: false,
   });
   const [showDuplicateAlert, setShowDuplicateAlert] = useState(false);
+  // Guests get no order details, only that a pending order may exist
+  const [showGuestPendingNotice, setShowGuestPendingNotice] = useState(false);
   // DES-52: Add session state tracking
   const [sessionError, setSessionError] = useState<string | null>(null);
   // Idempotency key for duplicate order prevention (race condition fix)
@@ -778,6 +780,15 @@ export function CheckoutForm({ initialUserData }: CheckoutFormProps) {
         return true; // Has duplicate
       }
 
+      if (duplicateCheck.success && duplicateCheck.hasDuplicate) {
+        setPendingOrderCheck({
+          isChecking: false,
+          hasPendingOrder: true,
+        });
+        setShowGuestPendingNotice(true);
+        return true; // May have a duplicate; the guest decides
+      }
+
       setPendingOrderCheck({
         isChecking: false,
         hasPendingOrder: false,
@@ -831,6 +842,7 @@ export function CheckoutForm({ initialUserData }: CheckoutFormProps) {
 
   const handleCreateNew = async () => {
     setShowDuplicateAlert(false);
+    setShowGuestPendingNotice(false);
     setPendingOrderCheck({
       isChecking: false,
       hasPendingOrder: false,
@@ -1044,6 +1056,7 @@ export function CheckoutForm({ initialUserData }: CheckoutFormProps) {
 
   const handleDismissAlert = () => {
     setShowDuplicateAlert(false);
+    setShowGuestPendingNotice(false);
   };
 
   // Form validation tracking (DES-52)
@@ -1364,6 +1377,26 @@ export function CheckoutForm({ initialUserData }: CheckoutFormProps) {
             currentUserEmail={watch('email') || initialUserData?.email}
           />
         </div>
+      )}
+
+      {/* Guest pending order notice: no order details for guests */}
+      {showGuestPendingNotice && (
+        <Alert className="mb-6 relative z-10 bg-orange-50/90 border-orange-300" role="status">
+          <AlertDescription className="text-orange-800">
+            <p>
+              You may already have a pending order with these items. If you did not finish it, you
+              can place a new one.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button type="button" variant="outline" onClick={handleCreateNew}>
+                Create New Order
+              </Button>
+              <Button type="button" variant="ghost" onClick={handleDismissAlert}>
+                Dismiss
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
       )}
 
       <form onSubmit={handleSubmit(onSubmit)} className="lg:col-span-2 space-y-6">
