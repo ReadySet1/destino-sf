@@ -64,7 +64,13 @@ describe('checkout fulfillment sent to Square', () => {
       json: async () => ({ payment_link: { url: 'https://square.test/pay', order_id: 'sq-1' } }),
     });
     prisma.product.findMany.mockResolvedValue([
-      { id: PRODUCT_ID, name: 'Alfajores', category: { name: 'ALFAJORES' } },
+      {
+        id: PRODUCT_ID,
+        name: 'Alfajores',
+        price: 15,
+        category: { name: 'ALFAJORES' },
+        variants: [],
+      },
     ]);
     prisma.order.create.mockResolvedValue({ id: 'order-1' });
     prisma.order.findUnique.mockResolvedValue({ id: 'order-1', items: [] });
