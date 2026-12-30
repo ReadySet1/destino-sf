@@ -132,7 +132,6 @@ const PUBLIC_ACTIONS: Record<string, string[]> = {
   'app/actions/duplicate-prevention.ts': ['checkForDuplicateOrders'],
   'app/actions/orders.ts': [
     'createManualPaymentOrder',
-    'createOrder',
     'createOrderAndGenerateCheckoutUrl',
     'validateOrderMinimumsServer',
   ],
