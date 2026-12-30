@@ -284,6 +284,38 @@ describe('catering checkout server inputs', () => {
       expect(mockCreateCheckoutLink).toHaveBeenCalledTimes(1);
     });
 
+    it('asks the customer to try again when the zone lookup fails, and places no order', async () => {
+      mockFindZones.mockRejectedValue(new Error('connection lost'));
+
+      const result = await placeOrder({
+        deliveryAddress: address('Oakland', '94612'),
+        deliveryFee: 75,
+      });
+
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/try again/i);
+      expect(mockCreate).not.toHaveBeenCalled();
+      expect(mockCreateCheckoutLink).not.toHaveBeenCalled();
+    });
+
+    it('asks the customer to try again when there are no active zones', async () => {
+      mockFindZones.mockResolvedValue([]);
+
+      const result = await placeOrder({ deliveryAddress: address('Oakland', '94612') });
+
+      expect(result.success).toBe(false);
+      expect(mockCreate).not.toHaveBeenCalled();
+    });
+
+    it('still places a pickup order when the zone lookup fails', async () => {
+      mockFindZones.mockRejectedValue(new Error('connection lost'));
+
+      const result = await placeOrder({});
+
+      expect(result.success).toBe(true);
+      expect(mockCreate).toHaveBeenCalledTimes(1);
+    });
+
     it('does not reject an order below the zone minimum', async () => {
       const result = await placeOrder({
         items: [item(100, 1)],

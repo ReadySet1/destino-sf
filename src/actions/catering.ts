@@ -18,11 +18,7 @@ import {
   DeliveryZone,
   type DeliveryAddress,
 } from '@/types/catering';
-import {
-  determineDeliveryZone,
-  getZoneConfig,
-  validateMinimumPurchase,
-} from '@/lib/delivery-zones';
+import { findDeliveryZone, getZoneConfig, validateMinimumPurchase } from '@/lib/delivery-zones';
 import { revalidatePath } from 'next/cache';
 import { randomUUID } from 'crypto';
 import { PaymentMethod, CateringStatus, PaymentStatus } from '@prisma/client';
@@ -614,14 +610,15 @@ async function getSessionCustomerId(): Promise<string | null> {
 }
 
 /**
- * Delivery zone and fee from the same validator the checkout page uses. Nothing is rejected
- * here: below the minimum keeps the zone fee, and an address with no zone is saved as UNKNOWN
- * with no fee. Pickup orders have no zone and no fee.
+ * Delivery zone and fee from the same validator the checkout page uses. Below the minimum keeps
+ * the zone fee, and an address with no zone is saved as UNKNOWN with no fee. When the zones
+ * cannot be checked at all the caller gets `lookupFailed` and places no order, so a database
+ * error never turns into free delivery. Pickup orders have no zone and no fee.
  */
 async function getDeliveryCharge(
   address: DeliveryAddress | undefined,
   subtotal: number
-): Promise<{ deliveryZone?: string; deliveryFee?: number }> {
+): Promise<{ deliveryZone?: string; deliveryFee?: number; lookupFailed?: boolean }> {
   if (!address) {
     return {};
   }
@@ -630,6 +627,10 @@ async function getDeliveryCharge(
     { city: address.city, postalCode: address.postalCode },
     subtotal
   );
+
+  if (validation.lookupFailed) {
+    return { lookupFailed: true };
+  }
 
   if (!validation.deliveryZone) {
     console.warn(
@@ -691,6 +692,12 @@ export async function createCateringOrderAndProcessPayment(input: {
     const customerId = await getSessionCustomerId();
     const inputSubtotal = input.items?.reduce((sum, item) => sum + item.totalPrice, 0) || 0;
     const deliveryCharge = await getDeliveryCharge(input.deliveryAddress, inputSubtotal);
+    if (deliveryCharge.lookupFailed) {
+      return {
+        success: false,
+        error: 'We could not check your delivery address. Please try again in a moment.',
+      };
+    }
     const data = {
       ...input,
       customerId,
@@ -1384,12 +1391,14 @@ export async function validateCateringOrderWithDeliveryZone(
   deliveryZone?: DeliveryZone;
   deliveryFee?: number;
   minimumPurchase?: number;
+  /** True when the zones could not be checked, as opposed to no zone covering the address. */
+  lookupFailed?: boolean;
 }> {
   try {
     // Zones live in `catering_delivery_zones` (admin-editable). The rows store
     // the identifier lowercase (`east_bay`); normalize to the enum so callers
     // and persisted orders always see `EAST_BAY`.
-    const resolved = await determineDeliveryZone(address.postalCode, address.city);
+    const resolved = await findDeliveryZone(address.postalCode, address.city);
 
     if (!resolved) {
       return {
@@ -1405,6 +1414,7 @@ export async function validateCateringOrderWithDeliveryZone(
       return {
         success: false,
         error: 'Delivery zone configuration not found',
+        lookupFailed: true,
       };
     }
 
@@ -1431,6 +1441,7 @@ export async function validateCateringOrderWithDeliveryZone(
     return {
       success: false,
       error: 'Failed to validate delivery zone',
+      lookupFailed: true,
     };
   }
 }
