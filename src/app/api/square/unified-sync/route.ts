@@ -18,6 +18,7 @@ import {
 } from '@/lib/square/category-mapper';
 import { CateringDuplicateDetector } from '@/lib/catering-duplicate-detector';
 import { VariationGrouper } from '@/lib/square/variation-grouper';
+import { replaceProductVariants, variantsKeepingIds } from '@/lib/square/variant-sync';
 import { searchCatalogObjects } from '@/lib/square/catalog-api';
 import { cachedSearchCatalogObjects } from '@/lib/square/api-cache';
 import { prisma, withRetry, withTransaction } from '@/lib/db-unified';
@@ -840,11 +841,6 @@ async function batchSyncToProducts(
               include: { variants: true },
             });
           } else {
-            // Clear existing variants first
-            await prisma.variant.deleteMany({
-              where: { productId: existingProduct.id },
-            });
-
             baseProduct = await prisma.product.update({
               where: { id: existingProduct.id },
               data: productData,
@@ -852,30 +848,17 @@ async function batchSyncToProducts(
             });
           }
 
-          // Create variants from Square variations
-          logger.info(`🔧 Creating ${item.variations.length} variants for ${item.name}:`, {
-            productId: baseProduct.id,
-            variations: item.variations,
-          });
-
-          for (const variation of item.variations) {
-            logger.info(
-              `🔨 Creating variant: ${variation.name} with price $${variation.price} (ID: ${variation.id})`
-            );
-
-            const createdVariant = await prisma.variant.create({
-              data: {
-                productId: baseProduct.id,
-                squareVariantId: variation.id,
-                name: variation.name,
-                price: variation.price || item.price, // Fallback to base price
-              },
-            });
-
-            logger.info(
-              `✅ Successfully created variant "${variation.name}" for ${item.name}: $${variation.price} (DB ID: ${createdVariant.id})`
-            );
-          }
+          // Variants Square still has keep their row and id; the rest are removed.
+          await replaceProductVariants(
+            prisma,
+            baseProduct.id,
+            item.variations.map(variation => ({
+              squareVariantId: variation.id,
+              name: variation.name,
+              price: variation.price || item.price, // Fallback to base price
+            }))
+          );
+          logger.info(`✅ Synced ${item.variations.length} variants for ${item.name}`);
 
           syncLogger.logItemSynced(
             item.id,
@@ -1056,25 +1039,18 @@ async function batchSyncToProducts(
           for (const item of itemsWithVariations) {
             const product = productMap.get(item.id);
             if (product) {
-              // Clear existing variants
-              await prisma.variant.deleteMany({
-                where: { productId: product.id },
-              });
+              // Variants Square still has keep their row and id; the rest are removed.
+              await replaceProductVariants(
+                prisma,
+                product.id,
+                item.variations.map(variation => ({
+                  squareVariantId: variation.id,
+                  name: variation.name,
+                  price: variation.price || item.price,
+                }))
+              );
 
-              // Bulk create variants
-              const variantData = item.variations.map(variation => ({
-                productId: product.id,
-                squareVariantId: variation.id,
-                name: variation.name,
-                price: variation.price || item.price,
-              }));
-
-              await prisma.variant.createMany({
-                data: variantData,
-                skipDuplicates: true,
-              });
-
-              logger.info(`✅ Created ${item.variations.length} variants for "${item.name}"`);
+              logger.info(`✅ Synced ${item.variations.length} variants for "${item.name}"`);
             }
           }
         }
@@ -1245,10 +1221,7 @@ async function syncToProductsTable(
         where: { id: existingProduct.id },
         data: {
           ...productData,
-          variants: {
-            deleteMany: {},
-            create: productData.variants.create,
-          },
+          variants: variantsKeepingIds(productData.variants.create),
           updatedAt: new Date(),
         },
       });

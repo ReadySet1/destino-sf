@@ -5,6 +5,7 @@ import { prisma } from '@/lib/db';
 // import { createSanityProduct } from '@/lib/sanity/createProduct'; // Removed Sanity import
 import { Decimal } from '@prisma/client/runtime/library';
 import { squareClient, getCatalogClient } from './client';
+import { variantsKeepingIds } from './variant-sync';
 import type { SquareClient, SquareCatalogApi } from '@/types/square';
 
 // Import types from Prisma
@@ -837,10 +838,10 @@ export async function syncSquareProducts(
           });
           const archiveRatio = totalActive > 0 ? productsToArchive.length / totalActive : 0;
 
-          if (archiveRatio > 0.20) {
+          if (archiveRatio > 0.2) {
             logger.error(
               `CIRCUIT BREAKER: Would archive ${productsToArchive.length}/${totalActive} products ` +
-              `(${(archiveRatio * 100).toFixed(1)}%). Skipping - likely Square API issue.`
+                `(${(archiveRatio * 100).toFixed(1)}%). Skipping - likely Square API issue.`
             );
           } else {
             logger.info(`Found ${productsToArchive.length} products to archive`);
@@ -1209,10 +1210,7 @@ async function processSquareItem(
           price: basePrice,
           images: finalImages,
           ordinal: ordinal,
-          variants: {
-            deleteMany: {},
-            create: variants,
-          },
+          variants: variantsKeepingIds(variants),
           categoryId: categoryId,
           active: shouldBeActive, // IMPROVED: Check Square ecommerce visibility settings
           updatedAt: new Date(),
@@ -1336,10 +1334,7 @@ async function handleUniqueConstraintViolation(
             ordinal: ordinal,
             categoryId: categoryId,
             active: shouldBeActive, // IMPROVED: Check Square ecommerce visibility settings
-            variants: {
-              deleteMany: {},
-              create: variants,
-            },
+            variants: variantsKeepingIds(variants),
             updatedAt: new Date(),
             // Add nutrition information
             calories: nutritionInfo.calories,

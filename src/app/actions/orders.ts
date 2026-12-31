@@ -20,6 +20,11 @@ import { errorMonitor } from '@/lib/error-monitoring'; // Import error monitorin
 import { env } from '@/env'; // Import the validated environment configuration
 import { getTaxRate, isStoreOpen } from '@/lib/store-settings'; // Import store settings service
 import { calculateTaxForItems } from '@/utils/tax-exemption'; // Import tax exemption utilities
+import {
+  resolveCatalogCart,
+  type CatalogCartLine,
+  type CatalogCartResult,
+} from '@/lib/orders/catalog-cart';
 // Square REST API types (snake_case — matches raw API payloads, not SDK camelCase types)
 interface SquareLineItem {
   quantity: string;
@@ -217,11 +222,15 @@ type OrderItem = {
 };
 
 // Server Action Return Type for createOrderAndGenerateCheckoutUrl
+// A cart line whose price is older than the catalog, with the price the catalog has now.
+type CartPriceChange = { id: string; variantId?: string; price: number };
+
 type ServerActionResult = {
   success: boolean;
   error: string | null;
   checkoutUrl: string | null;
   orderId: string | null;
+  priceChanges?: CartPriceChange[];
 };
 
 // --- Helper Functions ---
@@ -234,125 +243,52 @@ const mapCountryCode = (code: string | undefined): string | undefined => {
   return upperCaseCode;
 };
 
-// --- Server Actions ---
+// The customer fixes a missing product and a foreign variant the same way: remove the item.
+const STALE_CART_MESSAGE =
+  'Some items in your cart are no longer available. Please refresh the page and remove them from your cart, then try again.';
 
-/**
- * DEPRECATED? Creates an order in the database directly.
- * Consider if createOrderAndGenerateCheckoutUrl replaces this functionality.
- */
-export async function createOrder(orderData: {
-  items: Array<{
-    id: string;
-    quantity: number;
-    price: number;
-    variantId?: string;
-  }>;
-  customerInfo: {
-    name: string;
-    email: string;
-    phone: string;
-    pickupTime: string; // Note: This might conflict with fulfillmentData
-  };
-  squareOrderId?: string;
-  fulfillmentData?: FulfillmentData; // Uses potentially outdated type
-}) {
-  console.warn(
-    'createOrder function called. Consider using createOrderAndGenerateCheckoutUrl instead.'
-  );
-  try {
-    const supabase = await createClient(); // Assumes server-side usage
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+function catalogCartError(failure: Exclude<CatalogCartResult, { ok: true }>): string {
+  if (failure.reason === 'unavailable') {
+    return `Some items in your cart can no longer be ordered: ${failure.names.join(', ')}. Please remove them and try again.`;
+  }
+  return failure.reason === 'quantity'
+    ? 'Item quantities must be whole numbers. Please update your cart and try again.'
+    : STALE_CART_MESSAGE;
+}
 
-    // Calculate total price (using basic number math, consider Decimal.js for accuracy)
-    const totalPrice = orderData.items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-
-    // Prepare order data with base fields
-    const orderCreateData: Prisma.OrderCreateInput = {
-      squareOrderId: orderData.squareOrderId,
-      status: 'PENDING',
-      total: new Decimal(totalPrice), // Use Decimal for precision
-      // Connect user if ID exists
-      ...(user?.id && { user: { connect: { id: user.id } } }),
-      customerName: orderData.customerInfo.name,
-      email: orderData.customerInfo.email,
-      phone: orderData.customerInfo.phone,
-      paymentStatus: 'PENDING',
-      items: {
-        create: orderData.items.map(item => ({
-          quantity: item.quantity,
-          price: new Decimal(item.price), // Use Decimal for precision
-          productId: item.id,
-          variantId: item.variantId,
-        })),
-      },
-      // Initialize fulfillment fields to null or defaults
-      fulfillmentType: 'pickup', // Default, will be overwritten
-      pickupTime: null,
-      // ... add other potential fields from Prisma schema
-    };
-
-    // Set fulfillment details based on fulfillmentData
-    if (orderData.fulfillmentData) {
-      const { method } = orderData.fulfillmentData;
-      orderCreateData.fulfillmentType = method;
-
-      // Store fulfillment details in the notes field (as JSON) - Legacy approach?
-      orderCreateData.notes = JSON.stringify(orderData.fulfillmentData);
-
-      // Map specific fulfillment types to DB fields
-      if (method === 'pickup' && 'pickupTime' in orderData.fulfillmentData) {
-        orderCreateData.pickupTime = new Date(orderData.fulfillmentData.pickupTime);
-      } else if (method === 'delivery' && 'deliveryTime' in orderData.fulfillmentData) {
-        // Assuming delivery uses pickupTime field - adjust schema if needed
-        orderCreateData.pickupTime = new Date(orderData.fulfillmentData.deliveryTime);
-        // Store address/etc. in notes or dedicated fields if they exist
-      } else if (
-        method === 'local_delivery' &&
-        'deliveryDate' in orderData.fulfillmentData &&
-        'deliveryTime' in orderData.fulfillmentData
-      ) {
-        orderCreateData.deliveryDate = orderData.fulfillmentData.deliveryDate;
-        orderCreateData.deliveryTime = orderData.fulfillmentData.deliveryTime;
-        // Store address/instructions in notes or dedicated fields
-        orderCreateData.notes = JSON.stringify({
-          deliveryAddress: orderData.fulfillmentData.deliveryAddress,
-          deliveryInstructions: orderData.fulfillmentData.deliveryInstructions,
-        });
-        // Potentially set pickupTime as placeholder if required by schema
-        orderCreateData.pickupTime = new Date();
-      } else if (
-        method === 'nationwide_shipping' &&
-        'shippingAddress' in orderData.fulfillmentData
-      ) {
-        // Store address/method in notes or dedicated fields
-        orderCreateData.shippingMethodName = orderData.fulfillmentData.shippingMethod;
-        // Potentially set pickupTime as placeholder if required by schema
-        orderCreateData.pickupTime = new Date();
-      } else {
-        // Fallback for other cases or if pickupTime is expected
-        orderCreateData.pickupTime = new Date(orderData.customerInfo.pickupTime); // Fallback to customer info time?
-      }
-    } else {
-      // Fallback if no fulfillmentData provided (maybe default to pickup?)
-      orderCreateData.fulfillmentType = 'pickup';
-      orderCreateData.pickupTime = new Date(orderData.customerInfo.pickupTime); // Use customer info time
-    }
-
-    // Create order in database
-    const order = await prisma.order.create({
-      data: orderCreateData,
-      // No need to include items here unless immediately needed
+// Logged by product id only. A card order goes on at the catalog price; a cash order stops.
+function warnOnOlderCartPrices(lines: CatalogCartLine[]) {
+  const productIds = [
+    ...new Set(lines.filter(line => !line.clientPriceMatches).map(line => line.productId)),
+  ];
+  if (productIds.length > 0) {
+    console.warn('[Checkout] Cart prices differ from the catalog', {
+      productIds,
     });
-
-    return { success: true, orderId: order.id };
-  } catch (error) {
-    console.error('Error creating order (legacy function):', error);
-    const message = error instanceof Error ? error.message : 'Failed to create order';
-    return { success: false, error: message };
   }
 }
+
+const PRICES_CHANGED_MESSAGE =
+  'Prices in your cart have changed. Your cart now shows the current prices. Please review the new total and place your order again.';
+
+// A card customer sees the total on the payment page before paying. A cash order is placed as
+// soon as the action returns, so it stops here and the customer confirms the new total first.
+const olderCartPrices = (lines: CatalogCartLine[]): CartPriceChange[] =>
+  lines
+    .filter(line => !line.clientPriceMatches)
+    .map(line => ({
+      id: line.productId,
+      ...(line.variantId && { variantId: line.variantId }),
+      price: line.unitPrice.toNumber(),
+    }));
+
+// Cart items with the catalog price, for the minimum order check. Lines follow the cart order.
+const withCatalogPrices = <T extends { price: number }>(items: T[], lines: CatalogCartLine[]) =>
+  items.map((item, index) => ({ ...item, price: lines[index].unitPrice.toNumber() }));
+
+const toCents = (amount: Decimal) => amount.times(100).toDecimalPlaces(0).toNumber();
+
+// --- Server Actions ---
 
 /**
  * Updates an order with Square payment information (e.g., after webhook confirmation)
@@ -544,8 +480,30 @@ export async function createOrderAndGenerateCheckoutUrl(formData: {
     };
   }
 
+  // Prices come from the catalog. The lookup also refuses products that no longer exist, which
+  // prisma.order.create would reject with a P2003 FK violation on order_items_productId_fkey.
+  // One clock for the whole order: every item is judged at the same instant.
+  const now = new Date();
+  const catalogCart = await resolveCatalogCart(items, now);
+  if (!catalogCart.ok) {
+    console.error('[Checkout] Cart does not match the catalog', {
+      reason: catalogCart.reason,
+      productIds: catalogCart.productIds,
+      email: customerInfo.email,
+      userId: supabaseUserId,
+    });
+    return {
+      success: false,
+      error: catalogCartError(catalogCart),
+      checkoutUrl: null,
+      orderId: null,
+    };
+  }
+  const { lines } = catalogCart;
+  warnOnOlderCartPrices(lines);
+
   // Add minimum order validation
-  const orderValidation = await validateOrderMinimums(items);
+  const orderValidation = await validateOrderMinimums(withCatalogPrices(items, lines));
   if (!orderValidation.isValid) {
     return {
       success: false,
@@ -559,67 +517,27 @@ export async function createOrderAndGenerateCheckoutUrl(formData: {
   const hasCateringItems = await hasCateringProducts(items.map(item => item.id));
 
   // --- Calculate Totals using Decimal.js with Tax Exemptions ---
-  let subtotal = new Decimal(0);
+  const subtotal = lines.reduce(
+    (sum, line) => sum.plus(line.unitPrice.times(line.quantity)),
+    new Decimal(0)
+  );
 
-  // Fetch product details with categories for tax calculation
-  const productIds = items.map(item => item.id);
-  const productsWithCategories = await prisma.product.findMany({
-    where: { id: { in: productIds } },
-    include: { category: true },
-  });
-
-  // Create a map for quick lookup
-  const productMap = new Map(productsWithCategories.map(p => [p.id, p]));
-
-  // Guard: every cart productId must exist in the products table, otherwise
-  // prisma.order.create will throw a P2003 FK violation on order_items_productId_fkey.
-  // Most common cause: client cart (Zustand + localStorage) carries IDs for products
-  // that were since removed by a Square sync.
-  const missingProductIds = productIds.filter(id => !productMap.has(id));
-  if (missingProductIds.length > 0) {
-    console.error('[Checkout] Cart contains stale product IDs', {
-      missingProductIds,
-      email: customerInfo.email,
-      userId: supabaseUserId,
-    });
-    return {
-      success: false,
-      error:
-        'Some items in your cart are no longer available. Please refresh the page and remove them from your cart, then try again.',
-      checkoutUrl: null,
-      orderId: null,
-    };
-  }
-
-  const orderItemsData = items.map(item => {
-    const itemPrice = new Decimal(item.price);
-    const itemTotal = itemPrice.times(item.quantity);
-    subtotal = subtotal.plus(itemTotal);
-    return {
-      productId: item.id,
-      variantId: item.variantId,
-      quantity: item.quantity,
-      price: itemPrice, // Keep as Decimal for DB
-    };
-  });
+  const orderItemsData = lines.map(line => ({
+    productId: line.productId,
+    variantId: line.variantId,
+    quantity: line.quantity,
+    price: line.unitPrice, // Keep as Decimal for DB
+  }));
 
   // Get tax rate from store settings
   const taxRateDecimal = await getTaxRate();
 
   // Calculate tax using exemption logic - only catering items are taxable
-  const itemsForTaxCalculation = items.map(item => {
-    const product = productMap.get(item.id);
-    return {
-      product: product
-        ? {
-            category: product.category,
-            name: product.name,
-          }
-        : undefined,
-      price: item.price,
-      quantity: item.quantity,
-    };
-  });
+  const itemsForTaxCalculation = lines.map(line => ({
+    product: { category: line.category, name: line.name },
+    price: line.unitPrice.toNumber(),
+    quantity: line.quantity,
+  }));
 
   const taxCalculation = calculateTaxForItems(itemsForTaxCalculation, taxRateDecimal);
   const taxAmount = new Decimal(taxCalculation.taxAmount).toDecimalPlaces(2);
@@ -880,13 +798,14 @@ export async function createOrderAndGenerateCheckoutUrl(formData: {
 
   try {
     // --- Prepare Square Line Items ---
-    const squareLineItems: SquareLineItem[] = items.map(item => ({
-      quantity: item.quantity.toString(),
+    // The amount comes from the catalog line; the name stays the cart's, which includes the variant.
+    const squareLineItems: SquareLineItem[] = lines.map((line, index) => ({
+      quantity: line.quantity.toString(),
       base_price_money: {
-        amount: Math.round(item.price * 100), // Price in cents
+        amount: toCents(line.unitPrice), // Price in cents
         currency: 'USD',
       },
-      name: item.name,
+      name: items[index].name,
       // TODO: Fetch and add variation_name if variantId is present
       // variation_name: item.variantId ? await getVariantName(item.variantId) : undefined,
     }));
@@ -1221,8 +1140,38 @@ export async function createManualPaymentOrder(formData: {
     };
   }
 
+  // Prices come from the catalog; see the same lookup in createOrderAndGenerateCheckoutUrl.
+  // One clock for the whole order: every item is judged at the same instant.
+  const now = new Date();
+  const catalogCart = await resolveCatalogCart(items, now);
+  if (!catalogCart.ok) {
+    console.error('[Checkout] Cart does not match the catalog (manual payment)', {
+      reason: catalogCart.reason,
+      productIds: catalogCart.productIds,
+      email: customerInfo.email,
+    });
+    return {
+      success: false,
+      error: catalogCartError(catalogCart),
+      checkoutUrl: null,
+      orderId: null,
+    };
+  }
+  const { lines } = catalogCart;
+  const priceChanges = olderCartPrices(lines);
+  if (priceChanges.length > 0) {
+    warnOnOlderCartPrices(lines);
+    return {
+      success: false,
+      error: PRICES_CHANGED_MESSAGE,
+      checkoutUrl: null,
+      orderId: null,
+      priceChanges,
+    };
+  }
+
   // Add minimum order validation
-  const orderValidation = await validateOrderMinimums(items);
+  const orderValidation = await validateOrderMinimums(withCatalogPrices(items, lines));
   if (!orderValidation.isValid) {
     return {
       success: false,
@@ -1233,64 +1182,27 @@ export async function createManualPaymentOrder(formData: {
   }
 
   // --- Calculate Totals using Decimal.js with Tax Exemptions ---
-  let subtotal = new Decimal(0);
+  const subtotal = lines.reduce(
+    (sum, line) => sum.plus(line.unitPrice.times(line.quantity)),
+    new Decimal(0)
+  );
 
-  // Fetch product details with categories for tax calculation
-  const productIds = items.map(item => item.id);
-  const productsWithCategories = await prisma.product.findMany({
-    where: { id: { in: productIds } },
-    include: { category: true },
-  });
-
-  // Create a map for quick lookup
-  const productMap = new Map(productsWithCategories.map(p => [p.id, p]));
-
-  // Guard: every cart productId must exist in the products table; see equivalent
-  // guard in createOrderAndGenerateCheckoutUrl.
-  const missingProductIds = productIds.filter(id => !productMap.has(id));
-  if (missingProductIds.length > 0) {
-    console.error('[Checkout] Cart contains stale product IDs (manual payment)', {
-      missingProductIds,
-      email: customerInfo.email,
-    });
-    return {
-      success: false,
-      error:
-        'Some items in your cart are no longer available. Please refresh the page and remove them from your cart, then try again.',
-      checkoutUrl: null,
-      orderId: null,
-    };
-  }
-
-  const orderItemsData = items.map(item => {
-    const itemPrice = new Decimal(item.price);
-    const itemTotal = itemPrice.times(item.quantity);
-    subtotal = subtotal.plus(itemTotal);
-    return {
-      productId: item.id,
-      variantId: item.variantId,
-      quantity: item.quantity,
-      price: itemPrice,
-    };
-  });
+  const orderItemsData = lines.map(line => ({
+    productId: line.productId,
+    variantId: line.variantId,
+    quantity: line.quantity,
+    price: line.unitPrice,
+  }));
 
   // Get tax rate from store settings
   const taxRateDecimal = await getTaxRate();
 
   // Calculate tax using exemption logic - only catering items are taxable
-  const itemsForTaxCalculation = items.map(item => {
-    const product = productMap.get(item.id);
-    return {
-      product: product
-        ? {
-            category: product.category,
-            name: product.name,
-          }
-        : undefined,
-      price: item.price,
-      quantity: item.quantity,
-    };
-  });
+  const itemsForTaxCalculation = lines.map(line => ({
+    product: { category: line.category, name: line.name },
+    price: line.unitPrice.toNumber(),
+    quantity: line.quantity,
+  }));
 
   const taxCalculation = calculateTaxForItems(itemsForTaxCalculation, taxRateDecimal);
   const taxAmount = new Decimal(taxCalculation.taxAmount).toDecimalPlaces(2);

@@ -56,9 +56,7 @@ import {
   CartItemSchema,
   CreatePaymentRequestSchema,
   CreatePaymentResponseSchema,
-  CreateOrderRequestSchema,
   OrderSchema,
-  CreateOrderResponseSchema,
   GetOrderParamsSchema,
   GetOrderResponseSchema,
   GetOrdersQuerySchema,
@@ -292,41 +290,6 @@ export function registerApiRoutes() {
       },
       500: {
         description: 'Payment processing failed',
-        content: {
-          'application/json': {
-            schema: ApiErrorSchema,
-          },
-        },
-      },
-    },
-  });
-
-  registerRoute({
-    method: 'post',
-    path: '/api/checkout',
-    summary: 'Create order',
-    description: 'Create a new order with customer details and cart items',
-    tags: ['Checkout'],
-    request: {
-      body: {
-        content: {
-          'application/json': {
-            schema: CreateOrderRequestSchema,
-          },
-        },
-      },
-    },
-    responses: {
-      201: {
-        description: 'Order created successfully',
-        content: {
-          'application/json': {
-            schema: CreateOrderResponseSchema,
-          },
-        },
-      },
-      400: {
-        description: 'Invalid order request',
         content: {
           'application/json': {
             schema: ApiErrorSchema,
