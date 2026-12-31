@@ -21,6 +21,8 @@ export interface CartStore {
   addItem: (item: CartItem) => void;
   removeItem: (id: string, variantId?: string) => void;
   updateQuantity: (id: string, quantity: number, variantId?: string) => void;
+  /** Replaces the price of the given lines; lines that are not in the cart are ignored. */
+  updatePrices: (changes: { id: string; variantId?: string; price: number }[]) => void;
   clearCart: () => void;
 }
 
@@ -95,6 +97,18 @@ export const useCartStore = create<CartStore>()(
             totalItems,
             totalPrice,
           };
+        });
+      },
+
+      updatePrices: changes => {
+        set(state => {
+          const updatedItems = state.items.map(item => {
+            const change = changes.find(
+              candidate => candidate.id === item.id && candidate.variantId === item.variantId
+            );
+            return change ? { ...item, price: change.price } : item;
+          });
+          return { items: updatedItems, ...calculateTotals(updatedItems) };
         });
       },
 

@@ -97,6 +97,9 @@ const pickup = { method: 'pickup' as const, pickupTime: '2026-12-21T10:00:00-08:
 const STALE_CART =
   'Some items in your cart are no longer available. Please refresh the page and remove them from your cart, then try again.';
 
+const PRICES_CHANGED =
+  'Prices in your cart have changed. Your cart now shows the current prices. Please review the new total and place your order again.';
+
 type CartLine = { id: string; name: string; price: number; quantity: number; variantId?: string };
 
 const cardOrder = (items: CartLine[]) =>
@@ -162,9 +165,12 @@ describe('checkout charges the catalog price', () => {
   });
 
   it('cash order stores the catalog price', async () => {
-    const result = await cashOrder([{ id: EMPANADAS, name: 'Empanadas', price: 1, quantity: 2 }]);
+    const result = await cashOrder([
+      { id: EMPANADAS, name: 'Empanadas', price: 12.99, quantity: 2 },
+    ]);
 
     expect(result).toMatchObject({ success: true, orderId: 'order-1' });
+    expect(result.priceChanges).toBeUndefined();
     expect(savedRows()).toEqual([
       expect.objectContaining({ productId: EMPANADAS, quantity: 2, price: '12.99' }),
     ]);
@@ -172,7 +178,7 @@ describe('checkout charges the catalog price', () => {
   });
 
   it('tax is computed on the catalog price', async () => {
-    await cashOrder([{ id: PLATTER, name: 'Appetizer Platter', price: 1, quantity: 1 }]);
+    await cashOrder([{ id: PLATTER, name: 'Appetizer Platter', price: 40, quantity: 1 }]);
 
     // 40.00 at 8.25%
     expect(Number(savedData().taxAmount)).toBe(3.3);
@@ -198,7 +204,7 @@ describe('checkout charges the catalog price', () => {
   it('minimum order is judged on the catalog price', async () => {
     validateOrderMinimums.mockResolvedValue({ isValid: false, errorMessage: 'Below minimum' });
 
-    const result = await cashOrder([{ id: EMPANADAS, name: 'Empanadas', price: 100, quantity: 1 }]);
+    const result = await cardOrder([{ id: EMPANADAS, name: 'Empanadas', price: 100, quantity: 1 }]);
 
     expect(validateOrderMinimums).toHaveBeenCalledWith([
       expect.objectContaining({ id: EMPANADAS, price: 12.99, quantity: 1 }),
@@ -240,6 +246,22 @@ describe('checkout charges the catalog price', () => {
     const logged = JSON.stringify((console.warn as jest.Mock).mock.calls[0]);
     expect(logged).toContain(EMPANADAS);
     expect(logged).not.toMatch(/12\.99|"10"|\b10\b|customer@example\.com|Test Customer/);
+  });
+
+  it('a cash order with an older cart price is not placed and gets the catalog prices back', async () => {
+    const result = await cashOrder([
+      { id: EMPANADAS, name: 'Empanadas', price: 10, quantity: 2 },
+      { id: ALFAJORES, name: 'Alfajores - Six pack', price: 15, quantity: 1, variantId: SIX_PACK },
+      { id: PLATTER, name: 'Appetizer Platter', price: 40, quantity: 1 },
+    ]);
+
+    expect(result).toMatchObject({ success: false, error: PRICES_CHANGED, orderId: null });
+    expect(result.priceChanges).toEqual([
+      { id: EMPANADAS, price: 12.99 },
+      { id: ALFAJORES, variantId: SIX_PACK, price: 18.5 },
+    ]);
+    expect(prisma.order.create).not.toHaveBeenCalled();
+    expect(validateOrderMinimums).not.toHaveBeenCalled();
   });
 
   describe('only products that can be bought now', () => {

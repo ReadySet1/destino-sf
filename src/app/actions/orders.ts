@@ -222,11 +222,15 @@ type OrderItem = {
 };
 
 // Server Action Return Type for createOrderAndGenerateCheckoutUrl
+// A cart line whose price is older than the catalog, with the price the catalog has now.
+type CartPriceChange = { id: string; variantId?: string; price: number };
+
 type ServerActionResult = {
   success: boolean;
   error: string | null;
   checkoutUrl: string | null;
   orderId: string | null;
+  priceChanges?: CartPriceChange[];
 };
 
 // --- Helper Functions ---
@@ -252,17 +256,31 @@ function catalogCartError(failure: Exclude<CatalogCartResult, { ok: true }>): st
     : STALE_CART_MESSAGE;
 }
 
-// The order is charged the catalog price; a different cart price is only logged, by product id.
+// Logged by product id only. A card order goes on at the catalog price; a cash order stops.
 function warnOnOlderCartPrices(lines: CatalogCartLine[]) {
   const productIds = [
     ...new Set(lines.filter(line => !line.clientPriceMatches).map(line => line.productId)),
   ];
   if (productIds.length > 0) {
-    console.warn('[Checkout] Cart prices differ from the catalog; charging the catalog price', {
+    console.warn('[Checkout] Cart prices differ from the catalog', {
       productIds,
     });
   }
 }
+
+const PRICES_CHANGED_MESSAGE =
+  'Prices in your cart have changed. Your cart now shows the current prices. Please review the new total and place your order again.';
+
+// A card customer sees the total on the payment page before paying. A cash order is placed as
+// soon as the action returns, so it stops here and the customer confirms the new total first.
+const olderCartPrices = (lines: CatalogCartLine[]): CartPriceChange[] =>
+  lines
+    .filter(line => !line.clientPriceMatches)
+    .map(line => ({
+      id: line.productId,
+      ...(line.variantId && { variantId: line.variantId }),
+      price: line.unitPrice.toNumber(),
+    }));
 
 // Cart items with the catalog price, for the minimum order check. Lines follow the cart order.
 const withCatalogPrices = <T extends { price: number }>(items: T[], lines: CatalogCartLine[]) =>
@@ -1140,7 +1158,17 @@ export async function createManualPaymentOrder(formData: {
     };
   }
   const { lines } = catalogCart;
-  warnOnOlderCartPrices(lines);
+  const priceChanges = olderCartPrices(lines);
+  if (priceChanges.length > 0) {
+    warnOnOlderCartPrices(lines);
+    return {
+      success: false,
+      error: PRICES_CHANGED_MESSAGE,
+      checkoutUrl: null,
+      orderId: null,
+      priceChanges,
+    };
+  }
 
   // Add minimum order validation
   const orderValidation = await validateOrderMinimums(withCatalogPrices(items, lines));

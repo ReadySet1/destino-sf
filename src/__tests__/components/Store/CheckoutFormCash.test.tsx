@@ -20,6 +20,11 @@ jest.mock('@/store/cart', () => {
       items: [{ id: 'product-1', name: 'Alfajores', price: 15, quantity: 5 }],
       totalPrice: 75,
       clearCart: () => set({ items: [], totalPrice: 0 }),
+      updatePrices: (changes: { id: string; price: number }[]) =>
+        set({
+          items: [{ id: 'product-1', name: 'Alfajores', price: changes[0].price, quantity: 5 }],
+          totalPrice: changes[0].price * 5,
+        }),
     })),
   };
 });
@@ -111,6 +116,40 @@ describe('CheckoutForm cash pickup', () => {
       items: [{ id: 'product-1', quantity: 5 }],
     });
     expect(mockCreateCheckout).not.toHaveBeenCalled();
+  });
+
+  it('stops when prices changed, shows the new prices and places the order on the next try', async () => {
+    const message = 'Prices in your cart have changed.';
+    mockCreateManual.mockResolvedValueOnce({
+      success: false,
+      error: message,
+      orderId: null,
+      checkoutUrl: null,
+      priceChanges: [{ id: 'product-1', price: 16 }],
+    });
+    render(<CheckoutForm initialUserData={null} />);
+
+    const submit = await screen.findByTestId('place-order');
+    await waitFor(() => expect(submit).toBeEnabled());
+    await act(async () => {
+      fireEvent.click(submit);
+    });
+
+    await waitFor(() => expect(useCartStore.getState().totalPrice).toBe(80));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(localStorage.getItem('regularCheckoutData')).not.toBeNull();
+
+    await waitFor(() => expect(submit).toBeEnabled());
+    await act(async () => {
+      fireEvent.click(submit);
+    });
+
+    await waitFor(() => expect(mockCreateManual).toHaveBeenCalledTimes(2));
+    expect(mockCreateManual.mock.calls[1][0]).toMatchObject({
+      items: [{ id: 'product-1', price: 16, quantity: 5 }],
+    });
+    await waitFor(() => expect(localStorage.getItem('regularCheckoutData')).toBeNull());
   });
 
   it('tells a guest a pending order may exist and still lets them order', async () => {

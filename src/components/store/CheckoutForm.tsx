@@ -192,7 +192,7 @@ const defaultDeliveryTime = getDeliveryTimeSlots()[0];
 
 export function CheckoutForm({ initialUserData }: CheckoutFormProps) {
   const router = useRouter();
-  const { items, totalPrice, clearCart } = useCartStore();
+  const { items, totalPrice, clearCart, updatePrices } = useCartStore();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1043,6 +1043,8 @@ export function CheckoutForm({ initialUserData }: CheckoutFormProps) {
           return;
         }
       } else {
+        // The order was not placed: show the current prices so the customer sees the new total.
+        if (result.priceChanges?.length) updatePrices(result.priceChanges);
         throw new Error(result.error || 'Failed to create order');
       }
     } catch (error) {
@@ -1249,6 +1251,8 @@ export function CheckoutForm({ initialUserData }: CheckoutFormProps) {
         const result = await createManualPaymentOrder(manualPaymentPayload);
 
         if (!result.success || !result.orderId) {
+          // The order was not placed: show the current prices so the customer sees the new total.
+          if (result.priceChanges?.length) updatePrices(result.priceChanges);
           const errorMessage = result.error || 'Failed to create order.';
           setError(errorMessage);
           toast.error(errorMessage);
