@@ -128,6 +128,7 @@ export class AvailabilityProcessor {
           prisma.availabilityRule.findMany({
             where: {
               enabled: true,
+              deletedAt: null,
               OR: [
                 {
                   startDate: {
@@ -184,6 +185,7 @@ export class AvailabilityProcessor {
           prisma.availabilityRule.findMany({
             where: {
               enabled: true,
+              deletedAt: null,
               endDate: {
                 lte: now,
                 gte: new Date(now.getTime() - 5 * 60 * 1000), // Last 5 minutes
@@ -437,6 +439,7 @@ export class AvailabilityProcessor {
       where: {
         productId: rule.productId,
         enabled: true,
+        deletedAt: null,
         id: { not: rule.id },
         OR: [{ startDate: null }, { startDate: { lte: new Date() } }],
         AND: [
