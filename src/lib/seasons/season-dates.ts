@@ -161,7 +161,22 @@ export function isInSeason(season: SeasonOccurrence, now: Date): boolean {
   return start.valueOf() <= nowMs && nowMs <= end.valueOf();
 }
 
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const MAX_DAY_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+function dayToUtcMs(value: CalendarDay): number {
+  const { year, month, day } = parseDay(value);
+  return Date.UTC(year, month - 1, day);
+}
+
+function addDays(value: CalendarDay, days: number): CalendarDay {
+  const shifted = new Date(dayToUtcMs(value) + days * MS_PER_DAY);
+  return formatDay({
+    year: shifted.getUTCFullYear(),
+    month: shifted.getUTCMonth() + 1,
+    day: shifted.getUTCDate(),
+  });
+}
 
 function isLeapYear(year: number): boolean {
   return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
@@ -237,4 +252,89 @@ export function occurrencesFrom(
   return Array.from({ length: count }, (_, index) =>
     occurrenceStartingIn(window, firstYear + index)
   );
+}
+
+/**
+ * Start now: `startsOn` becomes today. An occurrence already in season is returned unchanged,
+ * and one that has already ended gives null. The window is never touched.
+ */
+export function startNow(
+  occurrence: SeasonOccurrence,
+  today: CalendarDay
+): SeasonOccurrence | null {
+  occurrenceInstants(occurrence);
+  parseDay(today);
+  if (occurrence.endsOn < today) {
+    return null;
+  }
+  if (occurrence.startsOn <= today) {
+    return { ...occurrence };
+  }
+  return { startsOn: today, endsOn: occurrence.endsOn };
+}
+
+/**
+ * End now: `endsOn` becomes yesterday, and `startsOn` is pulled back to yesterday when it is
+ * later. An occurrence that has already ended is returned unchanged. The window is never touched.
+ */
+export function endNow(occurrence: SeasonOccurrence, today: CalendarDay): SeasonOccurrence {
+  occurrenceInstants(occurrence);
+  parseDay(today);
+  if (occurrence.endsOn < today) {
+    return { ...occurrence };
+  }
+  const yesterday = addDays(today, -1);
+  return {
+    startsOn: occurrence.startsOn > yesterday ? yesterday : occurrence.startsOn,
+    endsOn: yesterday,
+  };
+}
+
+/** True when `day` falls inside the usual window of some year. */
+export function windowContainsDay(window: SeasonWindow, day: CalendarDay): boolean {
+  const occurrence = occurrenceFor(window, day);
+  return occurrence.startsOn <= day;
+}
+
+function occurrenceContainsDay(occurrence: SeasonOccurrence, day: CalendarDay): boolean {
+  return occurrence.startsOn <= day && day <= occurrence.endsOn;
+}
+
+/** Pill "On now, started by you": the occurrence contains today but the window does not. */
+export function isStartedByHand(
+  occurrence: SeasonOccurrence,
+  window: SeasonWindow,
+  today: CalendarDay
+): boolean {
+  occurrenceInstants(occurrence);
+  parseDay(today);
+  return occurrenceContainsDay(occurrence, today) && !windowContainsDay(window, today);
+}
+
+/**
+ * Pill "Ended early by you": the window contains today, the occurrence ended before today, and
+ * it ended after the previous window's last day (so a one-off from an earlier year never counts).
+ */
+export function isEndedEarlyByHand(
+  occurrence: SeasonOccurrence,
+  window: SeasonWindow,
+  today: CalendarDay
+): boolean {
+  occurrenceInstants(occurrence);
+  if (!windowContainsDay(window, today) || occurrence.endsOn >= today) {
+    return false;
+  }
+  const current = occurrenceFor(window, today);
+  const previous = occurrenceStartingIn(window, startYear(current) - 1);
+  return occurrence.endsOn > previous.endsOn;
+}
+
+/** Pill "Starts <day>, in N days": LA days from today to `startsOn`, or null once started. */
+export function daysUntilStart(occurrence: SeasonOccurrence, today: CalendarDay): number | null {
+  occurrenceInstants(occurrence);
+  parseDay(today);
+  if (occurrence.startsOn <= today) {
+    return null;
+  }
+  return Math.round((dayToUtcMs(occurrence.startsOn) - dayToUtcMs(today)) / MS_PER_DAY);
 }

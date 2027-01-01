@@ -3,11 +3,17 @@ import path from 'path';
 
 import {
   SEASON_TIME_ZONE,
+  daysUntilStart,
+  endNow,
+  isEndedEarlyByHand,
   isInSeason,
+  isStartedByHand,
   laToday,
   occurrenceFor,
   occurrenceInstants,
   occurrencesFrom,
+  startNow,
+  windowContainsDay,
   type SeasonOccurrence,
   type SeasonWindow,
 } from '@/lib/seasons/season-dates';
@@ -260,6 +266,161 @@ describe('occurrencesFrom', () => {
     expect(occurrencesFrom(JUNE_WINDOW, '2026-06-15', 0)).toEqual([]);
     expect(() => occurrencesFrom(JUNE_WINDOW, '2026-06-15', -1)).toThrow(RangeError);
     expect(() => occurrencesFrom(JUNE_WINDOW, '2026-06-15', 1.5)).toThrow(RangeError);
+  });
+});
+
+describe('startNow', () => {
+  it.each([
+    [
+      'before the start moves starts_on to today',
+      occ('2026-06-01', '2026-06-30'),
+      '2026-05-25',
+      occ('2026-05-25', '2026-06-30'),
+    ],
+    [
+      'in season leaves it unchanged',
+      occ('2026-06-01', '2026-06-30'),
+      '2026-06-10',
+      occ('2026-06-01', '2026-06-30'),
+    ],
+    [
+      'on the last day leaves it unchanged',
+      occ('2026-06-01', '2026-06-30'),
+      '2026-06-30',
+      occ('2026-06-01', '2026-06-30'),
+    ],
+    ['after the end gives null', occ('2026-06-01', '2026-06-30'), '2026-07-01', null],
+  ])('%s', (_label, occurrence, today, expected) => {
+    expect(startNow(Object.freeze(occurrence), today)).toEqual(expected);
+  });
+});
+
+describe('endNow', () => {
+  it.each([
+    [
+      'in season moves ends_on to yesterday',
+      occ('2026-06-01', '2026-06-30'),
+      '2026-06-15',
+      occ('2026-06-01', '2026-06-14'),
+    ],
+    [
+      'on the first day pulls starts_on back',
+      occ('2026-06-15', '2026-06-30'),
+      '2026-06-15',
+      occ('2026-06-14', '2026-06-14'),
+    ],
+    [
+      'before the start pulls starts_on back',
+      occ('2026-06-20', '2026-06-30'),
+      '2026-06-15',
+      occ('2026-06-14', '2026-06-14'),
+    ],
+    [
+      'across the year end',
+      occ('2026-11-15', '2027-01-05'),
+      '2027-01-01',
+      occ('2026-11-15', '2026-12-31'),
+    ],
+    [
+      'after the end leaves it unchanged',
+      occ('2026-06-01', '2026-06-10'),
+      '2026-06-20',
+      occ('2026-06-01', '2026-06-10'),
+    ],
+  ])('%s', (_label, occurrence, today, expected) => {
+    expect(endNow(Object.freeze(occurrence), today)).toEqual(expected);
+  });
+
+  it.each([
+    ['in season', occ('2026-06-01', '2026-06-30')],
+    ['already ended', occ('2026-06-01', '2026-06-10')],
+  ])('rejects a malformed today when the occurrence is %s', (_label, occurrence) => {
+    expect(() => endNow(occurrence, '2026-6-20')).toThrow(RangeError);
+    expect(() => endNow(occurrence, '2026-06-31')).toThrow(RangeError);
+  });
+});
+
+describe('Start now and End now leave the window alone', () => {
+  it('keeps the window and its following years', () => {
+    const window = Object.freeze({ ...NOV_JAN_WINDOW });
+    const current = occurrenceFor(window, '2026-12-01');
+    const ended = endNow(current, '2026-12-01');
+    const started = startNow(occurrenceFor(window, '2026-10-01'), '2026-10-01');
+    expect(ended).toEqual(occ('2026-11-15', '2026-11-30'));
+    expect(started).toEqual(occ('2026-10-01', '2027-01-05'));
+    expect(window).toEqual(NOV_JAN_WINDOW);
+    expect(current).toEqual(occ('2026-11-15', '2027-01-05'));
+    expect(occurrenceFor(window, '2027-01-06')).toEqual(occ('2027-11-15', '2028-01-05'));
+  });
+});
+
+describe('windowContainsDay', () => {
+  it.each([
+    [JUNE_WINDOW, '2026-05-31', false],
+    [JUNE_WINDOW, '2026-06-01', true],
+    [JUNE_WINDOW, '2026-06-30', true],
+    [JUNE_WINDOW, '2026-07-01', false],
+    [NOV_JAN_WINDOW, '2026-11-14', false],
+    [NOV_JAN_WINDOW, '2026-12-31', true],
+    [NOV_JAN_WINDOW, '2027-01-05', true],
+    [NOV_JAN_WINDOW, '2027-01-06', false],
+    [LEAP_START_WINDOW, '2027-02-27', false],
+    [LEAP_START_WINDOW, '2027-02-28', true],
+    [LEAP_START_WINDOW, '2028-02-28', false],
+    [LEAP_START_WINDOW, '2028-02-29', true],
+  ])('%o on %s gives %s', (window, day, expected) => {
+    expect(windowContainsDay(window, day)).toBe(expected);
+  });
+});
+
+describe('isStartedByHand', () => {
+  const startedEarly = occ('2026-05-20', '2026-06-30');
+
+  it.each([
+    ['on now before the window opens', startedEarly, '2026-05-25', true],
+    ['inside the window', startedEarly, '2026-06-10', false],
+    ['not started yet', occ('2026-06-01', '2026-06-30'), '2026-05-10', false],
+    ['already over', startedEarly, '2026-07-05', false],
+  ])('%s gives %s', (_label, occurrence, today, expected) => {
+    expect(isStartedByHand(occurrence, JUNE_WINDOW, today)).toBe(expected);
+  });
+
+  it('rejects a malformed today', () => {
+    expect(() => isStartedByHand(startedEarly, JUNE_WINDOW, '2026-6-20')).toThrow(RangeError);
+  });
+});
+
+describe('isEndedEarlyByHand', () => {
+  it.each([
+    ['ended inside this window', occ('2026-06-01', '2026-06-10'), '2026-06-20', true],
+    ['still on', occ('2026-06-01', '2026-06-30'), '2026-06-20', false],
+    [
+      'a one-off from last year, in this year’s window',
+      occ('2026-06-01', '2026-06-30'),
+      '2027-06-10',
+      false,
+    ],
+    [
+      'ended early, but today is outside the window',
+      occ('2026-06-01', '2026-06-10'),
+      '2026-07-15',
+      false,
+    ],
+  ])('%s gives %s', (_label, occurrence, today, expected) => {
+    expect(isEndedEarlyByHand(occurrence, JUNE_WINDOW, today)).toBe(expected);
+  });
+});
+
+describe('daysUntilStart', () => {
+  it.each([
+    ['19 days ahead', occ('2026-01-20', '2026-02-10'), '2026-01-01', 19],
+    ['30 days ahead, across the year end', occ('2027-01-20', '2027-02-10'), '2026-12-21', 30],
+    ['across the Mar 8 switch', occ('2026-03-10', '2026-03-20'), '2026-03-01', 9],
+    ['across Feb 29', occ('2028-03-01', '2028-03-20'), '2028-02-28', 2],
+    ['starting today', occ('2026-06-01', '2026-06-30'), '2026-06-01', null],
+    ['already started', occ('2026-06-01', '2026-06-30'), '2026-06-10', null],
+  ])('%s gives %s', (_label, occurrence, today, expected) => {
+    expect(daysUntilStart(occurrence, today)).toBe(expected);
   });
 });
 
