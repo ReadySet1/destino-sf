@@ -5,8 +5,11 @@ import {
   SEASON_TIME_ZONE,
   isInSeason,
   laToday,
+  occurrenceFor,
   occurrenceInstants,
+  occurrencesFrom,
   type SeasonOccurrence,
+  type SeasonWindow,
 } from '@/lib/seasons/season-dates';
 
 // Every test passes its own fixed instant or calendar day. None reads the real clock.
@@ -132,6 +135,131 @@ describe('isInSeason', () => {
     }))
   )('$label: in season is $expected', ({ occurrence, instant, expected }) => {
     expect(isInSeason(occurrence, new Date(instant))).toBe(expected);
+  });
+});
+
+const JUNE_WINDOW: SeasonWindow = { startMonth: 6, startDay: 1, endMonth: 6, endDay: 30 };
+const NOV_JAN_WINDOW: SeasonWindow = { startMonth: 11, startDay: 15, endMonth: 1, endDay: 5 };
+const LEAP_START_WINDOW: SeasonWindow = { startMonth: 2, startDay: 29, endMonth: 3, endDay: 10 };
+const LEAP_END_WINDOW: SeasonWindow = { startMonth: 2, startDay: 20, endMonth: 2, endDay: 29 };
+const ONE_DAY_WINDOW: SeasonWindow = { startMonth: 6, startDay: 15, endMonth: 6, endDay: 15 };
+const FULL_YEAR_WINDOW: SeasonWindow = { startMonth: 11, startDay: 15, endMonth: 11, endDay: 14 };
+const CALENDAR_YEAR_WINDOW: SeasonWindow = { startMonth: 1, startDay: 1, endMonth: 12, endDay: 31 };
+
+const occ = (startsOn: string, endsOn: string): SeasonOccurrence => ({ startsOn, endsOn });
+
+describe('occurrenceFor', () => {
+  it.each([
+    ['inside the window', JUNE_WINDOW, '2026-06-15', occ('2026-06-01', '2026-06-30')],
+    ['before the window', JUNE_WINDOW, '2026-05-01', occ('2026-06-01', '2026-06-30')],
+    ['on the last day', JUNE_WINDOW, '2026-06-30', occ('2026-06-01', '2026-06-30')],
+    ['the day after the window', JUNE_WINDOW, '2026-07-01', occ('2027-06-01', '2027-06-30')],
+    ['after the window', JUNE_WINDOW, '2026-07-15', occ('2027-06-01', '2027-06-30')],
+    [
+      'in December, across the year end',
+      NOV_JAN_WINDOW,
+      '2026-12-20',
+      occ('2026-11-15', '2027-01-05'),
+    ],
+    [
+      'in January, across the year end',
+      NOV_JAN_WINDOW,
+      '2027-01-05',
+      occ('2026-11-15', '2027-01-05'),
+    ],
+    ['after a cross-year window', NOV_JAN_WINDOW, '2027-01-06', occ('2027-11-15', '2028-01-05')],
+    [
+      'a Feb 29 start in a leap year',
+      LEAP_START_WINDOW,
+      '2028-01-10',
+      occ('2028-02-29', '2028-03-10'),
+    ],
+    [
+      'a Feb 29 start in a non-leap year',
+      LEAP_START_WINDOW,
+      '2027-01-10',
+      occ('2027-02-28', '2027-03-10'),
+    ],
+    ['a Feb 29 end in a leap year', LEAP_END_WINDOW, '2028-01-10', occ('2028-02-20', '2028-02-29')],
+    [
+      'a Feb 29 end in a non-leap year',
+      LEAP_END_WINDOW,
+      '2027-01-10',
+      occ('2027-02-20', '2027-02-28'),
+    ],
+    ['a one-day window on its day', ONE_DAY_WINDOW, '2026-06-15', occ('2026-06-15', '2026-06-15')],
+    [
+      'a one-day window the day after',
+      ONE_DAY_WINDOW,
+      '2026-06-16',
+      occ('2027-06-15', '2027-06-15'),
+    ],
+    [
+      'a full-year window on its last day',
+      FULL_YEAR_WINDOW,
+      '2026-11-14',
+      occ('2025-11-15', '2026-11-14'),
+    ],
+    [
+      'a full-year window on its first day',
+      FULL_YEAR_WINDOW,
+      '2026-11-15',
+      occ('2026-11-15', '2027-11-14'),
+    ],
+    [
+      'a calendar-year window on Dec 31',
+      CALENDAR_YEAR_WINDOW,
+      '2026-12-31',
+      occ('2026-01-01', '2026-12-31'),
+    ],
+  ])('%s', (_label, window, today, expected) => {
+    expect(occurrenceFor(window, today)).toEqual(expected);
+  });
+
+  it.each([
+    ['month 13', { startMonth: 13, startDay: 1, endMonth: 1, endDay: 5 }],
+    ['Apr 31', { startMonth: 4, startDay: 1, endMonth: 4, endDay: 31 }],
+    ['day 0', { startMonth: 6, startDay: 0, endMonth: 6, endDay: 30 }],
+  ])('rejects a window with %s', (_label, window) => {
+    expect(() => occurrenceFor(window, '2026-01-01')).toThrow(RangeError);
+  });
+});
+
+describe('occurrencesFrom', () => {
+  it('gives five cross-year occurrences, starting with the one containing today', () => {
+    expect(occurrencesFrom(NOV_JAN_WINDOW, '2027-01-01', 5)).toEqual([
+      occ('2026-11-15', '2027-01-05'),
+      occ('2027-11-15', '2028-01-05'),
+      occ('2028-11-15', '2029-01-05'),
+      occ('2029-11-15', '2030-01-05'),
+      occ('2030-11-15', '2031-01-05'),
+    ]);
+  });
+
+  it('gives five Feb 29 occurrences, Feb 28 outside leap years', () => {
+    expect(occurrencesFrom(LEAP_START_WINDOW, '2027-01-01', 5)).toEqual([
+      occ('2027-02-28', '2027-03-10'),
+      occ('2028-02-29', '2028-03-10'),
+      occ('2029-02-28', '2029-03-10'),
+      occ('2030-02-28', '2030-03-10'),
+      occ('2031-02-28', '2031-03-10'),
+    ]);
+  });
+
+  it.each([
+    [JUNE_WINDOW, '2026-06-15'],
+    [JUNE_WINDOW, '2026-07-15'],
+    [NOV_JAN_WINDOW, '2027-01-01'],
+    [LEAP_START_WINDOW, '2027-01-10'],
+    [FULL_YEAR_WINDOW, '2026-11-14'],
+  ])('starts with occurrenceFor (%o, %s)', (window, today) => {
+    expect(occurrencesFrom(window, today, 1)[0]).toEqual(occurrenceFor(window, today));
+  });
+
+  it('gives nothing for a count of 0 and rejects a bad count', () => {
+    expect(occurrencesFrom(JUNE_WINDOW, '2026-06-15', 0)).toEqual([]);
+    expect(() => occurrencesFrom(JUNE_WINDOW, '2026-06-15', -1)).toThrow(RangeError);
+    expect(() => occurrencesFrom(JUNE_WINDOW, '2026-06-15', 1.5)).toThrow(RangeError);
   });
 });
 

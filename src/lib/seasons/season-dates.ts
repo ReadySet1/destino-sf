@@ -160,3 +160,81 @@ export function isInSeason(season: SeasonOccurrence, now: Date): boolean {
   const nowMs = now.valueOf();
   return start.valueOf() <= nowMs && nowMs <= end.valueOf();
 }
+
+const MAX_DAY_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+function assertMonthDay(month: number, day: number): void {
+  if (!Number.isInteger(month) || month < 1 || month > 12) {
+    throw new RangeError(`Not a month: ${month}`);
+  }
+  if (!Number.isInteger(day) || day < 1 || day > MAX_DAY_IN_MONTH[month - 1]) {
+    throw new RangeError(`Not a day of month ${month}: ${day}`);
+  }
+}
+
+function assertWindow(window: SeasonWindow): void {
+  assertMonthDay(window.startMonth, window.startDay);
+  assertMonthDay(window.endMonth, window.endDay);
+}
+
+/** Feb 29 falls back to Feb 28 in a non-leap year. */
+function dayInYear(year: number, month: number, day: number): CalendarDay {
+  const fitted = month === 2 && day === 29 && !isLeapYear(year) ? 28 : day;
+  return formatDay({ year, month, day: fitted });
+}
+
+/** The end falls in the next year when its month/day comes before the start month/day. */
+function endsNextYear(window: SeasonWindow): boolean {
+  return (
+    window.endMonth < window.startMonth ||
+    (window.endMonth === window.startMonth && window.endDay < window.startDay)
+  );
+}
+
+function occurrenceStartingIn(window: SeasonWindow, year: number): SeasonOccurrence {
+  const endYear = endsNextYear(window) ? year + 1 : year;
+  return {
+    startsOn: dayInYear(year, window.startMonth, window.startDay),
+    endsOn: dayInYear(endYear, window.endMonth, window.endDay),
+  };
+}
+
+function startYear(occurrence: SeasonOccurrence): number {
+  return parseDay(occurrence.startsOn).year;
+}
+
+/** The occurrence of `window` that contains `today` (LA), or else the next one. */
+export function occurrenceFor(window: SeasonWindow, today: CalendarDay): SeasonOccurrence {
+  assertWindow(window);
+  const { year } = parseDay(today);
+  for (const candidateYear of [year - 1, year, year + 1]) {
+    const candidate = occurrenceStartingIn(window, candidateYear);
+    if (candidate.endsOn >= today) {
+      return candidate;
+    }
+  }
+  // Unreachable: the occurrence starting next year always ends after today.
+  throw new RangeError(`No occurrence found for ${today}`);
+}
+
+/** `count` occurrences in a row, the first being `occurrenceFor(window, today)`. */
+export function occurrencesFrom(
+  window: SeasonWindow,
+  today: CalendarDay,
+  count: number
+): SeasonOccurrence[] {
+  if (!Number.isInteger(count) || count < 0) {
+    throw new RangeError(`Not a count: ${count}`);
+  }
+  if (count === 0) {
+    return [];
+  }
+  const firstYear = startYear(occurrenceFor(window, today));
+  return Array.from({ length: count }, (_, index) =>
+    occurrenceStartingIn(window, firstYear + index)
+  );
+}
